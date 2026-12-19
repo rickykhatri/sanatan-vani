@@ -1,4 +1,4 @@
-export type GranthId = 'ramayan' | 'bhagwat' | 'mahabharat' | 'shivpuran';
+export type GranthId = 'ramayan' | 'bhagwat' | 'mahabharat' | 'shivpuran' | 'bhajan';
 
 export type KandaId =
   | 'bal'
@@ -11,7 +11,8 @@ export type KandaId =
   | 'stuti'
   | 'bhagwat'
   | 'mahabharat'
-  | 'shivpuran';
+  | 'shivpuran'
+  | 'bhajan';
 
 export type VerseType =
   | 'Mangalacharan'
@@ -20,7 +21,8 @@ export type VerseType =
   | 'Stuti'
   | 'Chalisa'
   | 'Aarti'
-  | 'Shloka';
+  | 'Shloka'
+  | 'Bhajan';
 
 export type ReciterVoiceId = 'Charon' | 'Fenrir' | 'Kore';
 
@@ -49,7 +51,7 @@ export interface KandaInfo {
 
 export interface RamayanTrack {
   id: string;
-  code: string; // Two-digit hardware keypad code ("01".."58")
+  code: string; // Two-digit hardware keypad code ("01".."66")
   number: number;
   kanda: KandaId;
   verseType: VerseType;

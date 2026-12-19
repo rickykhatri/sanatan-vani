@@ -4,6 +4,7 @@ import {
   Check,
   Download,
   Loader2,
+  Music,
   Pause,
   Play,
   Search,
@@ -28,6 +29,7 @@ interface LibraryPanelProps {
   downloadingTrackIds: Set<string>;
   bookmarkedIds: Set<string>;
   onSelectTrack: (track: RamayanTrack) => void;
+  onPlayAsSong?: (track: RamayanTrack) => void;
   onDownloadTrack: (track: RamayanTrack) => void;
 }
 
@@ -41,6 +43,7 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
   downloadingTrackIds,
   bookmarkedIds,
   onSelectTrack,
+  onPlayAsSong,
   onDownloadTrack,
 }) => {
   const [selectedGranth, setSelectedGranth] = useState<'all' | GranthId>('all');
@@ -53,6 +56,7 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
       bhagwat: 0,
       mahabharat: 0,
       shivpuran: 0,
+      bhajan: 0,
     };
     tracks.forEach((t) => {
       const g = getKandaById(t.kanda).granth;
@@ -115,7 +119,7 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
           {GRANTHS.map((granth) => {
             const active = selectedGranth === granth.id;
             const count = granthCounts[granth.id];
@@ -156,7 +160,7 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search track (01–58), Ramayan, Bhagwat, Mahabharat, or Shiv Puran..."
+          placeholder="Search track (01–66), Ramayan, Bhagwat, Shiv Puran, or Bhajan..."
           className="w-full min-h-[46px] pl-10 pr-10 rounded-xl border border-[#4A2E1D] bg-[#21130C] text-sm text-[#F5ECDE] placeholder:text-[#8E755B] focus:outline-none focus:border-[#C89B4B]"
         />
         {query && (
@@ -333,6 +337,25 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                     </div>
                   </div>
                 </button>
+
+                {/* Play as Song button on Bhajan / Aarti / Chalisa tracks */}
+                {onPlayAsSong &&
+                  (track.verseType === 'Bhajan' ||
+                    track.verseType === 'Aarti' ||
+                    track.verseType === 'Chalisa' ||
+                    track.kanda === 'bhajan' ||
+                    track.id === 'bhagwat-29' ||
+                    track.id === 'shiv-57') && (
+                    <button
+                      type="button"
+                      onClick={() => onPlayAsSong(track)}
+                      title="Play as Bhajan song with harmonium & tabla"
+                      aria-label={`Play ${track.titleEnglish} as song`}
+                      className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center shrink-0 text-[#E5C178] hover:bg-[#3A2215] transition-colors cursor-pointer"
+                    >
+                      <Music className="w-4 h-4" />
+                    </button>
+                  )}
 
                 {/* Save offline button */}
                 <button

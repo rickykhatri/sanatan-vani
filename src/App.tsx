@@ -13,6 +13,11 @@ import { useOnlineStatus } from './hooks/usePWAInstall';
 import { devotionalAudio } from './lib/ambientAudio';
 import { RamayanAudioPlayer } from './lib/audioPlayer';
 import {
+  bhajanMusicEngine,
+  pickRagaForTrack,
+  PlaybackStyle,
+} from './lib/bhajanMusicEngine';
+import {
   clearAllOfflineAudio,
   deleteOfflineAudio,
   getOfflineAudioBlob,
@@ -32,6 +37,8 @@ const STORAGE_KEYS = {
   volume: 'bolti_ramayan_volume',
   speed: 'bolti_ramayan_speed',
   repeat: 'bolti_ramayan_repeat',
+  playbackStyle: 'sanatan_vani_style',
+  musicMix: 'sanatan_vani_music_mix',
 };
 
 const SLEEP_OPTIONS = [null, 15, 30, 60] as const;
@@ -110,6 +117,24 @@ export default function App() {
   });
 
   const [tanpuraOn, setTanpuraOn] = useState(false);
+  const [playbackStyle, setPlaybackStyle] = useState<PlaybackStyle>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.playbackStyle);
+      if (saved === 'recite' || saved === 'song' || saved === 'melody') return saved;
+    } catch {
+      // ignore
+    }
+    return 'recite';
+  });
+  const [musicMix, setMusicMix] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(STORAGE_KEYS.musicMix));
+      if (Number.isFinite(saved) && saved >= 0.08 && saved <= 0.75) return saved;
+    } catch {
+      // ignore
+    }
+    return 0.28;
+  });
   const [sleepOptionIdx, setSleepOptionIdx] = useState(0);
   const [sleepEndTimestamp, setSleepEndTimestamp] = useState<number | null>(null);
   const [sleepMinutesLeft, setSleepMinutesLeft] = useState<number | null>(null);
@@ -118,6 +143,8 @@ export default function App() {
   const playerRef = useRef<RamayanAudioPlayer | null>(null);
   const playRequestIdRef = useRef(0);
   const batchCancelRef = useRef(false);
+  const melodyTimerRef = useRef<number | null>(null);
+  const currentTimeRef = useRef(0);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
@@ -282,19 +309,54 @@ export default function App() {
     }
   }, [bookmarkedIds]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.playbackStyle, playbackStyle);
+    } catch {
+      // ignore
+    }
+  }, [playbackStyle]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.musicMix, String(musicMix));
+    } catch {
+      // ignore
+    }
+  }, [musicMix]);
+
   const stopSpeech = useCallback(() => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
   }, []);
 
+  const clearMelodyTimer = useCallback(() => {
+    if (melodyTimerRef.current !== null) {
+      clearInterval(melodyTimerRef.current);
+      melodyTimerRef.current = null;
+    }
+  }, []);
+
+  const getMusicVolume = useCallback(
+    (style: PlaybackStyle, masterVol: number, mix: number) => {
+      if (style === 'melody') {
+        return Math.max(0.08, masterVol * Math.min(0.85, mix + 0.25));
+      }
+      return Math.max(0.04, masterVol * mix);
+    },
+    []
+  );
+
   const stopAllPlayback = useCallback(() => {
     playRequestIdRef.current += 1;
+    clearMelodyTimer();
     stopSpeech();
+    bhajanMusicEngine.stop();
     playerRef.current?.stop();
     setIsPlaying(false);
     setIsLoadingAudio(false);
-  }, [stopSpeech]);
+  }, [clearMelodyTimer, stopSpeech]);
 
   // Tanpura ambient drone synchronization
   useEffect(() => {
@@ -303,6 +365,25 @@ export default function App() {
       devotionalAudio.setTanpuraDrone(false);
     };
   }, [isPoweredOn, tanpuraOn, volume]);
+
+  // Bhajan song accompaniment synchronization (Harmonium + Tanpura + Tabla + Manjira)
+  useEffect(() => {
+    if (isPoweredOn && isPlaying && playbackStyle !== 'recite' && volume > 0.005) {
+      const raga = pickRagaForTrack(activeTrack.id, activeTrack.verseType);
+      bhajanMusicEngine.start(raga, getMusicVolume(playbackStyle, volume, musicMix));
+    } else {
+      bhajanMusicEngine.stop();
+    }
+  }, [
+    isPoweredOn,
+    isPlaying,
+    playbackStyle,
+    volume,
+    musicMix,
+    activeTrack.id,
+    activeTrack.verseType,
+    getMusicVolume,
+  ]);
 
   // Sleep timer countdown
   useEffect(() => {
@@ -432,20 +513,56 @@ export default function App() {
     [playbackRate, volume, stopAllPlayback]
   );
 
-  // Play track (unlocks Web Audio synchronously -> IndexedDB offline WAV -> network WAV + auto-cache)
+  // Play track (unlocks Web Audio synchronously -> IndexedDB offline WAV/MP3 -> free Hindi MP3 for Bhajans -> network WAV + auto-cache)
   const loadAndPlayTrack = useCallback(
-    async (track: RamayanTrack, voice: ReciterVoiceId = selectedVoice) => {
+    async (
+      track: RamayanTrack,
+      voice: ReciterVoiceId = selectedVoice,
+      styleOverride?: PlaybackStyle
+    ) => {
       if (!isPoweredOn) return;
-      // Unlock AudioContext synchronously while still inside user gesture call stack
+      const effectiveStyle = styleOverride ?? playbackStyle;
+
+      // Unlock AudioContexts synchronously while still inside user gesture call stack
       playerRef.current?.unlock();
+      if (effectiveStyle !== 'recite') {
+        bhajanMusicEngine.unlock();
+      }
 
       const reqId = ++playRequestIdRef.current;
+      clearMelodyTimer();
       stopSpeech();
       playerRef.current?.pause();
       setErrorMessage(null);
+
+      // Pure instrumental sing-along mode: zero vocal download or quota needed
+      if (effectiveStyle === 'melody') {
+        playerRef.current?.stop();
+        setIsLoadingAudio(false);
+        setAudioSource(null);
+        setCurrentTime(0);
+        setDuration(track.durationSec);
+        if (volume > 0.005) {
+          bhajanMusicEngine.start(
+            pickRagaForTrack(track.id, track.verseType),
+            getMusicVolume('melody', volume, musicMix)
+          );
+        }
+        setIsPlaying(true);
+        return;
+      }
+
+      if (effectiveStyle === 'song' && volume > 0.005) {
+        bhajanMusicEngine.start(
+          pickRagaForTrack(track.id, track.verseType),
+          getMusicVolume('song', volume, musicMix)
+        );
+      }
+
       setIsLoadingAudio(true);
 
       const cacheKey = makeCacheKey(track.id, voice);
+      const isBhajanTrack = track.kanda === 'bhajan' || track.verseType === 'Bhajan';
 
       try {
         let blob = await getOfflineAudioBlob(track.id, voice);
@@ -455,20 +572,27 @@ export default function App() {
           const isCachedOnServer = serverCachedKeys.has(cacheKey);
           if (!navigator.onLine) {
             throw new Error(
-              `Track ${track.code} is not saved offline yet. Connect once to download studio audio, or tap Use Device Voice.`
+              `Track ${track.code} is not saved offline yet. Connect once to download audio, or switch to Melody mode / Device Voice.`
             );
           }
-          // Avoid firing doomed API calls while studio quota is cooling down
-          if (!isCachedOnServer && serverCooldownSec > 0) {
+
+          if (isBhajanTrack && !isCachedOnServer) {
+            // Bhajans use the fast, quota-free Hindi MP3 engine by default when not saved offline
+            blob = await fetchFreeHindiMp3(track);
+            source = 'network';
+          } else if (!isCachedOnServer && serverCooldownSec > 0) {
+            // Avoid firing doomed API calls while studio quota is cooling down
             setIsLoadingAudio(false);
             setErrorMessage(
               `Studio audio daily quota reached — playing Track ${track.code} with Hindi Device Voice.`
             );
             playWithBrowserSpeech(track, true);
             return;
+          } else {
+            blob = await fetchTrackWav(track, voice);
+            source = 'network';
           }
-          blob = await fetchTrackWav(track, voice);
-          source = 'network';
+
           // Auto-cache played audio into IndexedDB for instant future offline playback
           try {
             await saveAudioOffline(track.id, voice, blob);
@@ -517,20 +641,25 @@ export default function App() {
     [
       isPoweredOn,
       selectedVoice,
+      playbackStyle,
+      clearMelodyTimer,
       stopSpeech,
+      volume,
+      musicMix,
+      getMusicVolume,
       serverCachedKeys,
       serverCooldownSec,
       playWithBrowserSpeech,
+      fetchFreeHindiMp3,
       fetchTrackWav,
       refreshOfflineMeta,
-      volume,
       playbackRate,
     ]
   );
 
   // Advance helpers
   const goToIndex = useCallback(
-    (index: number, autoPlay = true) => {
+    (index: number, autoPlay = true, styleOverride?: PlaybackStyle) => {
       const normalized = (index + RAMAYAN_TRACKS.length) % RAMAYAN_TRACKS.length;
       const nextTrack = RAMAYAN_TRACKS[normalized];
       setActiveTrackId(nextTrack.id);
@@ -539,20 +668,28 @@ export default function App() {
       setErrorMessage(null);
       if (autoPlay && isPoweredOn) {
         playerRef.current?.unlock();
+        if ((styleOverride ?? playbackStyle) !== 'recite') {
+          bhajanMusicEngine.unlock();
+        }
         devotionalAudio.playTempleBell(0.08 * Math.max(0.2, volume));
-        loadAndPlayTrack(nextTrack);
+        loadAndPlayTrack(nextTrack, selectedVoice, styleOverride);
       } else {
         stopAllPlayback();
       }
     },
-    [isPoweredOn, volume, loadAndPlayTrack, stopAllPlayback]
+    [isPoweredOn, playbackStyle, selectedVoice, volume, loadAndPlayTrack, stopAllPlayback]
   );
 
   const handleTrackEndRef = useRef<() => void>(() => {});
   handleTrackEndRef.current = () => {
     if (repeatMode === 'one') {
-      playerRef.current?.seek(0);
-      playerRef.current?.resume();
+      if (playbackStyle === 'melody') {
+        setCurrentTime(0);
+        setIsPlaying(true);
+      } else {
+        playerRef.current?.seek(0);
+        playerRef.current?.resume();
+      }
       return;
     }
     if (repeatMode === 'all') {
@@ -560,7 +697,35 @@ export default function App() {
       return;
     }
     setIsPlaying(false);
+    bhajanMusicEngine.stop();
   };
+
+  useEffect(() => {
+    currentTimeRef.current = currentTime;
+  }, [currentTime]);
+
+  // Advance progress bar smoothly when playing in pure Melody (instrumental) mode
+  useEffect(() => {
+    clearMelodyTimer();
+    if (!isPoweredOn || !isPlaying || playbackStyle !== 'melody') {
+      return undefined;
+    }
+    const maxD = duration > 0 ? duration : activeTrack.durationSec;
+    melodyTimerRef.current = window.setInterval(() => {
+      const next = currentTimeRef.current + 0.25 * playbackRate;
+      if (next >= maxD) {
+        currentTimeRef.current = 0;
+        setCurrentTime(0);
+        handleTrackEndRef.current();
+      } else {
+        currentTimeRef.current = next;
+        setCurrentTime(next);
+      }
+    }, 250);
+    return () => {
+      clearMelodyTimer();
+    };
+  }, [isPoweredOn, isPlaying, playbackStyle, duration, activeTrack.durationSec, playbackRate, clearMelodyTimer]);
 
   // Initialize RamayanAudioPlayer once
   useEffect(() => {
@@ -577,6 +742,8 @@ export default function App() {
     playerRef.current = player;
 
     return () => {
+      clearMelodyTimer();
+      bhajanMusicEngine.stop();
       player.destroy();
       playerRef.current = null;
       stopSpeech();
@@ -600,6 +767,11 @@ export default function App() {
         ],
       });
       navigator.mediaSession.setActionHandler('play', () => {
+        if (playbackStyle === 'melody') {
+          bhajanMusicEngine.unlock();
+          setIsPlaying(true);
+          return;
+        }
         const key = makeCacheKey(activeTrack.id, selectedVoice);
         if (playerRef.current?.getLoadedKey() === key && playerRef.current.hasLoadedAudio()) {
           playerRef.current.resume();
@@ -608,7 +780,13 @@ export default function App() {
         }
       });
       navigator.mediaSession.setActionHandler('pause', () => {
+        if (playbackStyle === 'melody') {
+          setIsPlaying(false);
+          bhajanMusicEngine.stop();
+          return;
+        }
         playerRef.current?.pause();
+        bhajanMusicEngine.stop();
         stopSpeech();
       });
       navigator.mediaSession.setActionHandler('previoustrack', () => goToIndex(activeIndex - 1, true));
@@ -616,7 +794,7 @@ export default function App() {
     } catch {
       // MediaSession partially unsupported
     }
-  }, [activeTrack, activeIndex, selectedVoice, goToIndex, loadAndPlayTrack, stopSpeech]);
+  }, [activeTrack, activeIndex, selectedVoice, playbackStyle, goToIndex, loadAndPlayTrack, stopSpeech]);
 
   const handleTogglePower = () => {
     if (isPoweredOn) {
@@ -632,14 +810,37 @@ export default function App() {
   const handleTogglePlay = () => {
     if (!isPoweredOn) return;
     playerRef.current?.unlock();
+    if (playbackStyle !== 'recite') {
+      bhajanMusicEngine.unlock();
+    }
 
     if (isPlaying) {
-      if (audioSource === 'speech') {
+      if (playbackStyle === 'melody') {
+        clearMelodyTimer();
+        bhajanMusicEngine.stop();
+        setIsPlaying(false);
+      } else if (audioSource === 'speech') {
         stopSpeech();
+        bhajanMusicEngine.stop();
         setIsPlaying(false);
       } else {
+        bhajanMusicEngine.stop();
         playerRef.current?.pause();
       }
+      return;
+    }
+
+    if (playbackStyle === 'melody') {
+      const maxD = duration > 0 ? duration : activeTrack.durationSec;
+      setDuration(maxD);
+      if (currentTime >= maxD) setCurrentTime(0);
+      if (volume > 0.005) {
+        bhajanMusicEngine.start(
+          pickRagaForTrack(activeTrack.id, activeTrack.verseType),
+          getMusicVolume('melody', volume, musicMix)
+        );
+      }
+      setIsPlaying(true);
       return;
     }
 
@@ -649,6 +850,12 @@ export default function App() {
       playerRef.current?.getLoadedKey() === expectedKey &&
       playerRef.current.hasLoadedAudio()
     ) {
+      if (playbackStyle === 'song' && volume > 0.005) {
+        bhajanMusicEngine.start(
+          pickRagaForTrack(activeTrack.id, activeTrack.verseType),
+          getMusicVolume('song', volume, musicMix)
+        );
+      }
       playerRef.current.resume();
       return;
     }
@@ -656,14 +863,100 @@ export default function App() {
     loadAndPlayTrack(activeTrack);
   };
 
+  const handlePlaybackStyleChange = (nextStyle: PlaybackStyle) => {
+    playerRef.current?.unlock();
+    bhajanMusicEngine.unlock();
+    if (nextStyle === playbackStyle) return;
+
+    const prevStyle = playbackStyle;
+    setPlaybackStyle(nextStyle);
+
+    if (nextStyle === 'melody') {
+      playRequestIdRef.current += 1;
+      stopSpeech();
+      playerRef.current?.stop();
+      setIsLoadingAudio(false);
+      setAudioSource(null);
+      if (duration <= 0) setDuration(activeTrack.durationSec);
+      if (isPoweredOn && isPlaying && volume > 0.005) {
+        bhajanMusicEngine.start(
+          pickRagaForTrack(activeTrack.id, activeTrack.verseType),
+          getMusicVolume('melody', volume, musicMix)
+        );
+      }
+      return;
+    }
+
+    if (nextStyle === 'recite') {
+      clearMelodyTimer();
+      bhajanMusicEngine.stop();
+      if (prevStyle === 'melody' && isPlaying && isPoweredOn) {
+        loadAndPlayTrack(activeTrack, selectedVoice, 'recite');
+      }
+      return;
+    }
+
+    // Switching to 'song'
+    if (isPoweredOn && isPlaying) {
+      clearMelodyTimer();
+      if (volume > 0.005) {
+        bhajanMusicEngine.start(
+          pickRagaForTrack(activeTrack.id, activeTrack.verseType),
+          getMusicVolume('song', volume, musicMix)
+        );
+      }
+      if (prevStyle === 'melody') {
+        loadAndPlayTrack(activeTrack, selectedVoice, 'song');
+      }
+    }
+  };
+
+  const handlePlayAsSong = (track: RamayanTrack = activeTrack) => {
+    playerRef.current?.unlock();
+    bhajanMusicEngine.unlock();
+    setIsPoweredOn(true);
+    setPlaybackStyle('song');
+
+    if (volume > 0.005) {
+      bhajanMusicEngine.start(
+        pickRagaForTrack(track.id, track.verseType),
+        getMusicVolume('song', volume, musicMix)
+      );
+    }
+
+    if (track.id !== activeTrack.id) {
+      const idx = RAMAYAN_TRACKS.findIndex((t) => t.id === track.id);
+      if (idx !== -1) {
+        goToIndex(idx, true, 'song');
+      }
+    } else if (!isPlaying || playbackStyle === 'melody') {
+      loadAndPlayTrack(track, selectedVoice, 'song');
+    }
+
+    if (window.innerWidth < 1024) {
+      setMobileTab('lyrics');
+    } else {
+      setDesktopTab('lyrics');
+    }
+  };
+
   const handleSeek = (time: number) => {
+    if (playbackStyle === 'melody') {
+      const maxD = duration > 0 ? duration : activeTrack.durationSec;
+      setCurrentTime(Math.max(0, Math.min(maxD, time)));
+      return;
+    }
     if (audioSource === 'speech') return;
     playerRef.current?.seek(time);
   };
 
   const handleJumpSeconds = (delta: number) => {
-    if (audioSource === 'speech' || !playerRef.current) return;
     const maxD = duration > 0 ? duration : activeTrack.durationSec;
+    if (playbackStyle === 'melody') {
+      setCurrentTime((prev) => Math.max(0, Math.min(maxD, prev + delta)));
+      return;
+    }
+    if (audioSource === 'speech' || !playerRef.current) return;
     const next = Math.max(0, Math.min(maxD, playerRef.current.getCurrentTime() + delta));
     playerRef.current.seek(next);
   };
@@ -946,6 +1239,7 @@ export default function App() {
     duration,
     volume,
     playbackRate,
+    playbackStyle,
     repeatMode,
     sleepMinutesLeft,
     tanpuraOn,
@@ -961,6 +1255,7 @@ export default function App() {
     onJumpSeconds: handleJumpSeconds,
     onVolumeChange: setVolume,
     onSpeedChange: setPlaybackRate,
+    onPlaybackStyleChange: handlePlaybackStyleChange,
     onCycleRepeat: handleCycleRepeat,
     onCycleSleep: handleCycleSleep,
     onToggleTanpura: () => {
@@ -1065,7 +1360,12 @@ export default function App() {
                 isDownloading={downloadingTrackIds.has(activeTrack.id)}
                 isBookmarked={bookmarkedIds.has(activeTrack.id)}
                 errorMessage={errorMessage}
+                playbackStyle={playbackStyle}
+                musicMix={musicMix}
                 onPlayTrack={handleTogglePlay}
+                onPlayAsSong={() => handlePlayAsSong(activeTrack)}
+                onPlaybackStyleChange={handlePlaybackStyleChange}
+                onMusicMixChange={setMusicMix}
                 onSaveOffline={() => handleDownloadSingle(activeTrack)}
                 onRemoveOffline={() => handleRemoveOffline(activeTrack.id)}
                 onExportWav={() => handleExportWav(activeTrack)}
@@ -1085,6 +1385,7 @@ export default function App() {
                 downloadingTrackIds={downloadingTrackIds}
                 bookmarkedIds={bookmarkedIds}
                 onSelectTrack={handleSelectTrackFromList}
+                onPlayAsSong={handlePlayAsSong}
                 onDownloadTrack={handleDownloadSingle}
               />
             )}
@@ -1128,7 +1429,12 @@ export default function App() {
               isDownloading={downloadingTrackIds.has(activeTrack.id)}
               isBookmarked={bookmarkedIds.has(activeTrack.id)}
               errorMessage={errorMessage}
+              playbackStyle={playbackStyle}
+              musicMix={musicMix}
               onPlayTrack={handleTogglePlay}
+              onPlayAsSong={() => handlePlayAsSong(activeTrack)}
+              onPlaybackStyleChange={handlePlaybackStyleChange}
+              onMusicMixChange={setMusicMix}
               onSaveOffline={() => handleDownloadSingle(activeTrack)}
               onRemoveOffline={() => handleRemoveOffline(activeTrack.id)}
               onExportWav={() => handleExportWav(activeTrack)}
@@ -1148,6 +1454,7 @@ export default function App() {
               downloadingTrackIds={downloadingTrackIds}
               bookmarkedIds={bookmarkedIds}
               onSelectTrack={handleSelectTrackFromList}
+              onPlayAsSong={handlePlayAsSong}
               onDownloadTrack={handleDownloadSingle}
             />
           )}

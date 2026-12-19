@@ -6,6 +6,7 @@ export const COVER_SUNDAR = '/src/assets/images/sundar_kanda_shore_1797661660749
 export const COVER_BHAGWAT = '/src/assets/images/shrimad_bhagwat_cover_1797667653709.jpg';
 export const COVER_MAHABHARAT = '/src/assets/images/mahabharat_cover_1797669431545.jpg';
 export const COVER_SHIVPURAN = '/src/assets/images/shiv_mahapuran_cover_1797669428081.jpg';
+export const COVER_BHAJAN = '/src/assets/images/bhajan_cover_1797670131761.jpg';
 
 export const RECITER_VOICES: ReciterVoice[] = [
   {
@@ -66,8 +67,18 @@ export const GRANTHS: GranthInfo[] = [
     nameEnglish: 'Shiv Mahapuran',
     shortLabel: 'Shiv Puran',
     categoryLabel: 'Mahapuran · 7 Samhitas',
-    subtitle: 'All 7 Samhitas, 12 Jyotirlingas, Maha Mrityunjaya, Rudrashtakam, and complete Shiv Aarti (Tracks 49–58).',
+    subtitle: 'All 7 Samhitas, 12 Jyotirlingas, Rudrashtakam, and complete Shiv Aarti (Tracks 49–58).',
     coverImage: COVER_SHIVPURAN,
+  },
+  {
+    id: 'bhajan',
+    order: 5,
+    nameHindi: 'भजन संग्रह',
+    nameEnglish: 'Bhajan & Dhun',
+    shortLabel: 'Bhajan',
+    categoryLabel: 'Devotional · Bhajan & Aarti',
+    subtitle: 'Timeless Hindi bhajans, Meera & Surdas padas, Ram Dhun, Mahamantra, and Om Jai Jagdish Hare (Tracks 59–66).',
+    coverImage: COVER_BHAJAN,
   },
 ];
 
@@ -170,6 +181,15 @@ export const KANDAS: KandaInfo[] = [
     nameEnglish: 'Shiv Mahapuran',
     subtitle: 'All 7 Samhitas, 12 Jyotirlingas, Rudrashtakam & Shiv Aarti',
     coverImage: COVER_SHIVPURAN,
+  },
+  {
+    id: 'bhajan',
+    granth: 'bhajan',
+    order: 12,
+    nameHindi: 'भजन संग्रह',
+    nameEnglish: 'Bhajan & Dhun',
+    subtitle: 'Classic bhajans, Ram Dhun, Mahamantra & Jagdish Aarti',
+    coverImage: COVER_BHAJAN,
   },
 ];
 
@@ -2078,6 +2098,279 @@ export const RAMAYAN_TRACKS: RamayanTrack[] = [
     ttsText:
       'संपूर्ण शिव आरती। ॐ जय शिव ओंकारा, स्वामी जय शिव ओंकारा। ब्रह्मा विष्णु सदाशिव, अर्द्धांगी धारा॥ एकानन चतुरानन पंचानन राजै। हंसानन गरुड़ासन वृषवाहन साजै॥ दो भुज चार चतुर्भुज दस भुज अति सोहै। तीनों रूप निरखता त्रिभुवन जन मोहै॥ अक्षमाला बनमाला रुण्डमाला धारी। चंदन मृगमद सोहै भाले शशिधारी॥ श्वेताम्बर पीताम्बर बाघम्बर अंगे। सनकादिक गरुणादिक भूतादिक संगे॥ कर के मध्य कमण्डलु चक्र त्रिशूल धर्ता। जगकर्ता जगभर्ता जगसंहारकर्ता॥ ब्रह्मा विष्णु सदाशिव जानत अविवेका। प्रणवाक्षर मध्ये ये तीनों एका॥ त्रिगुण स्वामी जी की आरती जो कोई नर गावै। कहत शिवानंद स्वामी मनवांछित फल पावै॥ ॐ जय शिव ओंकारा, स्वामी जय शिव ओंकारा॥',
     reciterStyle: 'Reverent, uplifting evening temple Shiv Aarti',
+  },
+  // ==================== BHAJAN SANGRAH (59–66) ====================
+  {
+    id: 'bhajan-59',
+    code: '59',
+    number: 59,
+    kanda: 'bhajan',
+    verseType: 'Bhajan',
+    titleHindi: 'पायो जी मैंने राम रतन धन पायो',
+    titleEnglish: 'Payo Ji Maine Ram Ratan Dhan',
+    reference: 'Meera Bai · Classic Bhajan',
+    durationSec: 52,
+    devanagari: [
+      'पायो जी मैंने राम रतन धन पायो॥',
+      'वस्तु अमोलिक दी मेरे सतगुरु, किरपा करि अपनायो।',
+      'जनम जनम की पूँजी पाई, जग में सभी खोवायो॥',
+      'खरच न खूटै चोर न लूटै, दिन दिन बढ़त सवायो।',
+      'सत की नाव खेवटिया सतगुरु, भवसागर तर आयो॥',
+      'मीरा के प्रभु गिरिधर नागर, हरख हरख जस गायो॥',
+    ],
+    transliteration: [
+      'Pāyo jī maine rāma ratana dhana pāyo.',
+      'Vastu amolika dī mere sataguru, kirapā kari apanāyo,',
+      'Janama janama kī pū̃jī pāī, jaga meṁ sabhī khovāyo.',
+      'Kharaca na khūṭai cora na lūṭai, dina dina baṛhata savāyo,',
+      'Sata kī nāva khevaṭiyā sataguru, bhavasāgara tara āyo.',
+      'Mīrā ke prabhu giridhara nāgara, harakha harakha jasa gāyo.',
+    ],
+    meaningHindi:
+      'संत मीरा बाई कहती हैं कि उन्हें अपने सद्गुरु की कृपा से राम-नाम रूपी अमूल्य रत्न मिल गया है। यह ऐसा धन है जो खर्च करने से घटता नहीं, न कोई चोर चुरा सकता है, बल्कि दिन-प्रतिदिन बढ़ता जाता है।',
+    meaningEnglish:
+      'Saint Meera Bai rejoices that by her Guru’s grace she has found the priceless jewel of Lord Ram’s name—a spiritual treasure that no thief can steal, never diminishes when shared, and grows richer with every passing day.',
+    ttsText:
+      'पायो जी मैंने राम रतन धन पायो। वस्तु अमोलिक दी मेरे सतगुरु, किरपा करि अपनायो। जनम जनम की पूँजी पाई, जग में सभी खोवायो॥ खरच न खूटै चोर न लूटै, दिन दिन बढ़त सवायो। सत की नाव खेवटिया सतगुरु, भवसागर तर आयो॥ मीरा के प्रभु गिरिधर नागर, हरख हरख जस गायो॥',
+    reciterStyle: 'Warm, joyful, heartfelt devotional bhajan chant',
+  },
+  {
+    id: 'bhajan-60',
+    code: '60',
+    number: 60,
+    kanda: 'bhajan',
+    verseType: 'Bhajan',
+    titleHindi: 'रघुपति राघव राजा राम',
+    titleEnglish: 'Raghupati Raghav Raja Ram',
+    reference: 'Traditional Ram Dhun',
+    durationSec: 44,
+    devanagari: [
+      'रघुपति राघव राजा राम, पतित पावन सीता राम॥',
+      'सीता राम, सीता राम, भज प्यारे तू सीता राम॥',
+      'ईश्वर अल्ला तेरो नाम, सबको सन्मति दे भगवान॥',
+      'रघुपति राघव राजा राम, पतित पावन सीता राम॥',
+    ],
+    transliteration: [
+      'Raghupati rāghava rājā rāma, patita pāvana sītā rāma.',
+      'Sītā rāma, sītā rāma, bhaja pyāre tū sītā rāma.',
+      'Īśvara allā tero nāma, sabako sanmati de bhagavāna.',
+      'Raghupati rāghava rājā rāma, patita pāvana sītā rāma.',
+    ],
+    meaningHindi:
+      'यह पावन राम धुन मर्यादा पुरुषोत्तम श्री राम और माता सीता के स्मरण के साथ सभी के प्रति सद्भाव, शांति और सद्बुद्धि की प्रार्थना करती है।',
+    meaningEnglish:
+      'This timeless Ram Dhun invokes the purifying grace of Sita and Ram and gently prays for wisdom, harmony, and peace for all humanity.',
+    ttsText:
+      'रघुपति राघव राजा राम, पतित पावन सीता राम॥ सीता राम, सीता राम, भज प्यारे तू सीता राम॥ ईश्वर अल्ला तेरो नाम, सबको सन्मति दे भगवान॥ रघुपति राघव राजा राम, पतित पावन सीता राम॥',
+    reciterStyle: 'Peaceful, steady, loving kirtan dhun',
+  },
+  {
+    id: 'bhajan-61',
+    code: '61',
+    number: 61,
+    kanda: 'bhajan',
+    verseType: 'Bhajan',
+    titleHindi: 'वैष्णव जन तो तेने कहिये',
+    titleEnglish: 'Vaishnava Jana To',
+    reference: 'Narsinh Mehta · Devotional Pada',
+    durationSec: 52,
+    devanagari: [
+      'वैष्णव जन तो तेने कहिये, जे पीर पराई जाणे रे।',
+      'पर दुःखे उपकार करे तोये, मन अभिमान न आणे रे॥',
+      'सकल लोकमां सहुने वंदे, निंदा न करे केनी रे।',
+      'वाच काछ मन निश्चल राखे, धन धन जननी तेनी रे॥',
+      'समदृष्टि ने तृष्णा त्यागी, परस्त्री जेने मात रे।',
+      'जिह्वा थकी असत्य न बोले, परधन नव झाले हाथ रे॥',
+    ],
+    transliteration: [
+      'Vaiṣṇava jana to tene kahiye, je pīra parāī jāṇe re,',
+      'Para duḥkhe upakāra kare toye, mana abhimāna na āṇe re.',
+      'Sakala lokamāṁ sahune vande, nindā na kare kenī re,',
+      'Vāca kācha mana niścala rākhe, dhana dhana jananī tenī re.',
+      'Samadṛṣṭi ne tṛṣṇā tyāgī, parastrī jene māta re,',
+      'Jihvā thakī asatya na bole, paradhana nava jhāle hātha re.',
+    ],
+    meaningHindi:
+      'संत नरसिंह मेहता का यह प्रसिद्ध भजन सच्चे भक्त के गुण बताता है—जो दूसरों के दुख को समझे, बिना अभिमान के सहायता करे, किसी की निंदा न करे, सबके प्रति समदृष्टि रखे और सत्य का पालन करे।',
+    meaningEnglish:
+      'Composed by saint-poet Narsinh Mehta, this cherished hymn defines a true devotee as one who feels others’ pain, helps without pride, speaks no ill of anyone, sees all beings equally, and lives strictly by truth and humility.',
+    ttsText:
+      'वैष्णव जन तो तेने कहिये, जे पीर पराई जाणे रे। पर दुःखे उपकार करे तोये, मन अभिमान न आणे रे॥ सकल लोकमां सहुने वंदे, निंदा न करे केनी रे। वाच काछ मन निश्चल राखे, धन धन जननी तेनी रे॥ समदृष्टि ने तृष्णा त्यागी, परस्त्री जेने मात रे। जिह्वा थकी असत्य न बोले, परधन नव झाले हाथ रे॥',
+    reciterStyle: 'Gentle, soulful, serene devotional recitation',
+  },
+  {
+    id: 'bhajan-62',
+    code: '62',
+    number: 62,
+    kanda: 'bhajan',
+    verseType: 'Bhajan',
+    titleHindi: 'मैया मोरी मैं नहीं माखन खायो',
+    titleEnglish: 'Maiya Mori Main Nahin Makhan',
+    reference: 'Surdas · Bal Leela Bhajan',
+    durationSec: 52,
+    devanagari: [
+      'मैया मोरी मैं नहीं माखन खायो॥',
+      'भोर भये गैयन के पाछे, मधुबन मोहिं पठायो।',
+      'चार पहर बंसीबट भटक्यो, साँझ परे घर आयो॥',
+      'मैं बालक बहियन को छोटो, छींको किहि विधि पायो।',
+      'ग्वाल बाल सब बैर परे हैं, बरबस मुख लपटायो॥',
+      'सूरदास प्रभु तब हँसि यशोदा, लै उर कंठ लगायो॥',
+    ],
+    transliteration: [
+      'Maiyā morī maiṁ nahīṁ mākhana khāyo.',
+      'Bhora bhaye gaiyana ke pāche, madhubana mohiṁ paṭhāyo,',
+      'Cāra pahara baṁsībaṭa bhaṭakyo, sā̃jha pare ghara āyo.',
+      'Maiṁ bālaka bahiyana ko choṭo, chīṁko kihi vidhi pāyo,',
+      'Gvāla bāla saba baira pare haiṁ, barabasa mukha lapaṭāyo.',
+      'Sūradāsa prabhu taba hãsi yaśodā, lai ura kaṇṭha lagāyo.',
+    ],
+    meaningHindi:
+      'महाकवि सूरदास के इस मधुर पद में बालकृष्ण मासूमियत से माँ यशोदा से कहते हैं कि उन्होंने माखन नहीं खाया—वे तो दिन भर गायों के साथ वन में थे। यह सुनकर माँ यशोदा हँसकर कान्हा को हृदय से लगा लेती हैं।',
+    meaningEnglish:
+      'In Surdas’s endearing childhood hymn, young Krishna innocently tells Mother Yashoda that he never ate the butter—he was out herding cows all day and could never reach the high hanging pot. Touched by his sweetness, Yashoda laughs and gathers him into a warm embrace.',
+    ttsText:
+      'मैया मोरी मैं नहीं माखन खायो। भोर भये गैयन के पाछे, मधुबन मोहिं पठायो। चार पहर बंसीबट भटक्यो, साँझ परे घर आयो॥ मैं बालक बहियन को छोटो, छींको किहि विधि पायो। ग्वाल बाल सब बैर परे हैं, बरबस मुख लपटायो॥ सूरदास प्रभु तब हँसि यशोदा, लै उर कंठ लगायो॥',
+    reciterStyle: 'Tender, sweet, smiling devotional narration',
+  },
+  {
+    id: 'bhajan-63',
+    code: '63',
+    number: 63,
+    kanda: 'bhajan',
+    verseType: 'Bhajan',
+    titleHindi: 'श्री कृष्ण गोविन्द हरे मुरारी',
+    titleEnglish: 'Shri Krishna Govind Hare Murari',
+    reference: 'Traditional Sankirtan',
+    durationSec: 42,
+    devanagari: [
+      'श्री कृष्ण गोविन्द हरे मुरारी, हे नाथ नारायण वासुदेवा॥',
+      'पितु मात स्वामी सखा हमारे, हे नाथ नारायण वासुदेवा॥',
+      'एकमात्र तू ही सहारा, हे नाथ नारायण वासुदेवा॥',
+      'श्री कृष्ण गोविन्द हरे मुरारी, हे नाथ नारायण वासुदेवा॥',
+    ],
+    transliteration: [
+      'Śrī kṛṣṇa govinda hare murārī, he nātha nārāyaṇa vāsudevā.',
+      'Pitu māta svāmī sakhā hamāre, he nātha nārāyaṇa vāsudevā.',
+      'Ekamātra tū hī sahārā, he nātha nārāyaṇa vāsudevā.',
+    ],
+    meaningHindi:
+      'हे प्रभु श्रीकृष्ण, गोविन्द, मुरारी, नारायण और वासुदेव—आप ही हमारे माता, पिता, स्वामी, सखा और जीवन के एकमात्र सच्चे आधार हैं।',
+    meaningEnglish:
+      'A soothing sankirtan offering loving refuge to Lord Krishna—Govinda, Murari, Narayana, and Vasudeva—embracing Him as our mother, father, friend, guide, and eternal shelter.',
+    ttsText:
+      'श्री कृष्ण गोविन्द हरे मुरारी, हे नाथ नारायण वासुदेवा॥ पितु मात स्वामी सखा हमारे, हे नाथ नारायण वासुदेवा॥ एकमात्र तू ही सहारा, हे नाथ नारायण वासुदेवा॥ श्री कृष्ण गोविन्द हरे मुरारी, हे नाथ नारायण वासुदेवा॥',
+    reciterStyle: 'Peaceful, comforting devotional sankirtan',
+  },
+  {
+    id: 'bhajan-64',
+    code: '64',
+    number: 64,
+    kanda: 'bhajan',
+    verseType: 'Bhajan',
+    titleHindi: 'ठुमक चलत रामचन्द्र',
+    titleEnglish: 'Thumak Chalat Ramchandra',
+    reference: 'Goswami Tulsidas · Bal Ram Bhajan',
+    durationSec: 48,
+    devanagari: [
+      'ठुमक चलत रामचन्द्र, बाजत पैंजनियाँ॥',
+      'किलकि किलकि उठत धाय, गिरत भूमि लटपटाय।',
+      'धाय मात गोद लेत, दशरथ की रनियाँ॥',
+      'अंचल रज अंग झारि, विविध भांति सो दुलारि।',
+      'तन मन धन वारि वारि, कहत मृदु बैनियाँ॥',
+      'तुलसीदास अति अनन्द, देखिके मुखारविन्द।',
+      'रघुवर छबि के समान, रघुवर छबि बनियाँ॥',
+    ],
+    transliteration: [
+      'Ṭhumaka calata rāmacandra, bājata paiñjaniyā̃.',
+      'Kilaki kilaki uṭhata dhāya, girata bhūmi laṭapaṭāya,',
+      'Dhāya māta goda leta, daśaratha kī raniyā̃.',
+      'Añcala raja aṅga jhāri, vividha bhāṁti so dulāri,',
+      'Tana mana dhana vāri vāri, kahata mṛdu bainiyā̃.',
+      'Tulasīdāsa ati ananda, dekhike mukhāravinda,',
+      'Raghuvara chabi ke samāna, raghuvara chabi baniyā̃.',
+    ],
+    meaningHindi:
+      'गोस्वामी तुलसीदास बाल रूप श्री राम की मधुर छवि का वर्णन करते हैं—जिनकी पायजेब बज रही है, जो हँसते-खेलते लड़खड़ाकर चलते हैं और माताएँ दौड़कर उन्हें गोद में उठा लेती हैं।',
+    meaningEnglish:
+      'Goswami Tulsidas lovingly depicts infant Lord Ram toddling with tinkling anklets, giggling as he stumbles and is eagerly gathered into his mothers’ arms—a scene of pure maternal warmth and bliss.',
+    ttsText:
+      'ठुमक चलत रामचन्द्र, बाजत पैंजनियाँ। किलकि किलकि उठत धाय, गिरत भूमि लटपटाय। धाय मात गोद लेत, दशरथ की रनियाँ॥ अंचल रज अंग झारि, विविध भांति सो दुलारि। तन मन धन वारि वारि, कहत मृदु बैनियाँ॥ तुलसीदास अति अनन्द, देखिके मुखारविन्द। रघुवर छबि के समान, रघुवर छबि बनियाँ॥',
+    reciterStyle: 'Warm, tender, joyful devotional recitation',
+  },
+  {
+    id: 'bhajan-65',
+    code: '65',
+    number: 65,
+    kanda: 'bhajan',
+    verseType: 'Bhajan',
+    titleHindi: 'हरे राम हरे राम · महामंत्र धुन',
+    titleEnglish: 'Hare Ram Mahamantra Dhun',
+    reference: 'Kali-Santarana · Mahamantra',
+    durationSec: 46,
+    devanagari: [
+      'महामंत्र संकीर्तन —',
+      'हरे राम हरे राम, राम राम हरे हरे।',
+      'हरे कृष्ण हरे कृष्ण, कृष्ण कृष्ण हरे हरे॥',
+      'हरे राम हरे राम, राम राम हरे हरे।',
+      'हरे कृष्ण हरे कृष्ण, कृष्ण कृष्ण हरे हरे॥',
+      'हरे राम हरे राम, राम राम हरे हरे।',
+      'हरे कृष्ण हरे कृष्ण, कृष्ण कृष्ण हरे हरे॥',
+    ],
+    transliteration: [
+      'Hare rāma hare rāma, rāma rāma hare hare,',
+      'Hare kṛṣṇa hare kṛṣṇa, kṛṣṇa kṛṣṇa hare hare.',
+      'Hare rāma hare rāma, rāma rāma hare hare,',
+      'Hare kṛṣṇa hare kṛṣṇa, kṛṣṇa kṛṣṇa hare hare.',
+    ],
+    meaningHindi:
+      'कलिसंतरण उपनिषद् का यह पावन महामंत्र मन को गहरी शांति, एकाग्रता और सकारात्मक ऊर्जा से भर देता है।',
+    meaningEnglish:
+      'The timeless sixteen-word Mahamantra from the Kali-Santarana Upanishad, chanted softly to calm the mind, dispel restlessness, and awaken pure joy and inner peace.',
+    ttsText:
+      'हरे राम हरे राम, राम राम हरे हरे। हरे कृष्ण हरे कृष्ण, कृष्ण कृष्ण हरे हरे॥ हरे राम हरे राम, राम राम हरे हरे। हरे कृष्ण हरे कृष्ण, कृष्ण कृष्ण हरे हरे॥ हरे राम हरे राम, राम राम हरे हरे। हरे कृष्ण हरे कृष्ण, कृष्ण कृष्ण हरे हरे॥',
+    reciterStyle: 'Slow, rhythmic, meditative kirtan chant',
+  },
+  {
+    id: 'bhajan-66',
+    code: '66',
+    number: 66,
+    kanda: 'bhajan',
+    verseType: 'Aarti',
+    titleHindi: 'ॐ जय जगदीश हरे · संपूर्ण आरती',
+    titleEnglish: 'Om Jai Jagdish Hare (Complete)',
+    reference: 'Universal Evening Aarti',
+    durationSec: 74,
+    devanagari: [
+      'आरती —',
+      'ॐ जय जगदीश हरे, स्वामी जय जगदीश हरे।',
+      'भक्त जनों के संकट, क्षण में दूर करे॥ ॐ जय जगदीश हरे॥',
+      'जो ध्यावै फल पावै, दुख बिनसे मन का। सुख सम्पत्ति घर आवै, कष्ट मिटे तन का॥',
+      'मात पिता तुम मेरे, शरण गहूँ किसकी। तुम बिन और न दूजा, आस करूँ जिसकी॥',
+      'तुम पूरण परमात्मा, तुम अन्तर्यामी। पारब्रह्म परमेश्वर, तुम सबके स्वामी॥',
+      'तुम करुणा के सागर, तुम पालनकर्ता। मैं मूरख खल कामी, कृपा करो भर्ता॥',
+      'तुम हो एक अगोचर, सबके प्राणपति। किस विधि मिलूँ दयामय, तुमको मैं कुमति॥',
+      'दीनबन्धु दुखहर्ता, तुम ठाकुर मेरे। अपने हाथ उठाओ, द्वार पड़ा तेरे॥',
+      'विषय विकार मिटाओ, पाप हरो देवा। श्रद्धा भक्ति बढ़ाओ, सन्तन की सेवा॥',
+      'ॐ जय जगदीश हरे, स्वामी जय जगदीश हरे॥',
+    ],
+    transliteration: [
+      'Oṁ jaya jagadīśa hare, svāmī jaya jagadīśa hare,',
+      'Bhakta janoṁ ke saṅkaṭa, kṣaṇa meṁ dūra kare.',
+      'Jo dhyāvai phala pāvai, dukha binase mana kā, sukha sampatti ghara āvai, kaṣṭa miṭe tana kā.',
+      'Māta pitā tuma mere, śaraṇa gahū̃ kisakī, tuma bina aura na dūjā, āsa karū̃ jisakī.',
+      'Tuma pūraṇa paramātmā, tuma antaryāmī, pārabrahma parameśvara, tuma sabake svāmī.',
+      'Tuma karuṇā ke sāgara, tuma pālanakartā, maiṁ mūrakha khala kāmī, kṛpā karo bhartā.',
+      'Tuma ho eka agocara, sabake prāṇapati, kis vidhi milū̃ dayāmaya, tumako maiṁ kumati.',
+      'Dīnabandhu dukhahartā, tuma ṭhākura mere, apane hātha uṭhāo, dvāra paṛā tere.',
+      'Viṣaya vikāra miṭāo, pāpa haro devā, śraddhā bhakti baṛhāo, santana kī sevā.',
+    ],
+    meaningHindi:
+      'भगवान जगदीश की यह संपूर्ण संध्या आरती समस्त संकटों के निवारण, पारिवारिक सुख-शांति, श्रद्धा और भक्ति की वृद्धि की प्रार्थना है।',
+    meaningEnglish:
+      'The beloved universal evening Aarti praising the Lord of the Universe as our compassionate protector, mother, father, and refuge—praying for peace, relief from sorrow, pure faith, and humble service.',
+    ttsText:
+      'संपूर्ण आरती। ॐ जय जगदीश हरे, स्वामी जय जगदीश हरे। भक्त जनों के संकट, क्षण में दूर करे॥ जो ध्यावै फल पावै, दुख बिनसे मन का। सुख सम्पत्ति घर आवै, कष्ट मिटे तन का॥ मात पिता तुम मेरे, शरण गहूँ किसकी। तुम बिन और न दूजा, आस करूँ जिसकी॥ तुम पूरण परमात्मा, तुम अन्तर्यामी। पारब्रह्म परमेश्वर, तुम सबके स्वामी॥ तुम करुणा के सागर, तुम पालनकर्ता। मैं मूरख खल कामी, कृपा करो भर्ता॥ तुम हो एक अगोचर, सबके प्राणपति। किस विधि मिलूँ दयामय, तुमको मैं कुमति॥ दीनबन्धु दुखहर्ता, तुम ठाकुर मेरे। अपने हाथ उठाओ, द्वार पड़ा तेरे॥ विषय विकार मिटाओ, पाप हरो देवा। श्रद्धा भक्ति बढ़ाओ, सन्तन की सेवा॥ ॐ जय जगदीश हरे, स्वामी जय जगदीश हरे॥',
+    reciterStyle: 'Warm, reverent, uplifting evening temple Aarti',
   },
 ];
 

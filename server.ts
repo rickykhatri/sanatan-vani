@@ -542,7 +542,7 @@ export class ErrorOverlay extends HTMLElement {}
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Bolti Ramayan server running at http://localhost:${PORT}`);
+    console.log(`Sanatan Vani server running at http://localhost:${PORT}`);
   });
 }
 

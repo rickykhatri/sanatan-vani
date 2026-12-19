@@ -7,6 +7,7 @@ import {
   Download,
   Loader2,
   Moon,
+  Music,
   Pause,
   Play,
   Power,
@@ -20,6 +21,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { COVER_EMBLEM, formatTime, getGranthById, getKandaById } from '../data/ramayanCatalog';
+import { getRagaMeta, pickRagaForTrack, PlaybackStyle } from '../lib/bhajanMusicEngine';
 import { RamayanTrack, RepeatMode } from '../types';
 
 interface BoltiDeviceProps {
@@ -33,6 +35,7 @@ interface BoltiDeviceProps {
   duration: number;
   volume: number;
   playbackRate: number;
+  playbackStyle: PlaybackStyle;
   repeatMode: RepeatMode;
   sleepMinutesLeft: number | null;
   tanpuraOn: boolean;
@@ -48,6 +51,7 @@ interface BoltiDeviceProps {
   onJumpSeconds: (delta: number) => void;
   onVolumeChange: (val: number) => void;
   onSpeedChange: (rate: number) => void;
+  onPlaybackStyleChange: (style: PlaybackStyle) => void;
   onCycleRepeat: () => void;
   onCycleSleep: () => void;
   onToggleTanpura: () => void;
@@ -72,6 +76,7 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
   duration,
   volume,
   playbackRate,
+  playbackStyle,
   repeatMode,
   sleepMinutesLeft,
   tanpuraOn,
@@ -87,6 +92,7 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
   onJumpSeconds,
   onVolumeChange,
   onSpeedChange,
+  onPlaybackStyleChange,
   onCycleRepeat,
   onCycleSleep,
   onToggleTanpura,
@@ -103,6 +109,7 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
 
   const kanda = getKandaById(track.kanda);
   const granth = getGranthById(kanda.granth);
+  const raga = getRagaMeta(pickRagaForTrack(track.id, track.verseType));
   const displayDuration = duration > 0 ? duration : track.durationSec;
 
   // Auto-submit keypad after 2 digits (just like physical Bolti Ramayan device)
@@ -175,7 +182,7 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
             SANATAN VANI
           </div>
           <div className="text-[11px] text-[#CBB295] tracking-wide truncate">
-            Ramayan · Bhagwat · Mahabharat · Shiv Puran
+            Ramayan · Bhagwat · Mahabharat · Shiv · Bhajan
           </div>
         </div>
 
@@ -254,12 +261,16 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
                 {repeatMode === 'all' && <span>RPT-ALL</span>}
                 {sleepMinutesLeft !== null && <span>SLP {sleepMinutesLeft}m</span>}
                 {tanpuraOn && <span>TANPURA</span>}
+                {playbackStyle === 'song' && <span>SONG</span>}
+                {playbackStyle === 'melody' && <span>MELODY</span>}
                 <span>
-                  {isSavedOffline
-                    ? 'OFFLINE'
-                    : audioSource === 'speech'
-                      ? 'VOICE'
-                      : 'CLOUD'}
+                  {playbackStyle === 'melody'
+                    ? 'INSTR'
+                    : isSavedOffline
+                      ? 'OFFLINE'
+                      : audioSource === 'speech'
+                        ? 'VOICE'
+                        : 'CLOUD'}
                 </span>
               </>
             )}
@@ -514,7 +525,41 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
         </button>
       </div>
 
-      {/* Physical Numeric Keypad (0-9 track jump just like real Bolti Ramayan) */}
+      {/* Bhajan Song Mode Bar */}
+      <div className="mt-3 rounded-xl border border-[#C89B4B]/22 bg-[#23120B]/80 px-2.5 py-2 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0 text-[10px] text-[#D8B67A]">
+          <Music className="w-3.5 h-3.5 shrink-0 text-[#F2D28B]" />
+          <span className="truncate">{playbackStyle === 'recite' ? 'Song mode' : raga.label}</span>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {(
+            [
+              { id: 'recite', label: 'Recite' },
+              { id: 'song', label: 'Song' },
+              { id: 'melody', label: 'Melody' },
+            ] as const
+          ).map((mode) => (
+            <button
+              key={mode.id}
+              type="button"
+              disabled={!isPoweredOn}
+              onClick={() => {
+                onKeyClickSound();
+                onPlaybackStyleChange(mode.id);
+              }}
+              className={`min-h-[30px] px-2 rounded-md text-[10px] font-semibold transition-colors cursor-pointer disabled:opacity-40 ${
+                playbackStyle === mode.id
+                  ? 'bg-[#D9822B] text-[#1A0D07]'
+                  : 'text-[#C4AE94] hover:text-[#FFF1D6] hover:bg-[#3A2016]'
+              }`}
+            >
+              {mode.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Physical Numeric Keypad (0-9 track jump) */}
       <div className="mt-5 pt-4 border-t border-[#C89B4B]/20">
         <div className="flex items-center justify-between mb-2.5 text-[11px] text-[#CBB295]">
           <span>Track keypad</span>

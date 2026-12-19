@@ -7,10 +7,12 @@ import {
   Download,
   FileDown,
   Loader2,
+  Music,
   Play,
   Trash2,
 } from 'lucide-react';
 import { formatBytes, getGranthById, getKandaById } from '../data/ramayanCatalog';
+import { getRagaMeta, pickRagaForTrack, PlaybackStyle } from '../lib/bhajanMusicEngine';
 import { RamayanTrack } from '../types';
 
 interface LyricsPanelProps {
@@ -21,7 +23,12 @@ interface LyricsPanelProps {
   isDownloading: boolean;
   isBookmarked: boolean;
   errorMessage: string | null;
+  playbackStyle: PlaybackStyle;
+  musicMix: number;
   onPlayTrack: () => void;
+  onPlayAsSong: () => void;
+  onPlaybackStyleChange: (style: PlaybackStyle) => void;
+  onMusicMixChange: (vol: number) => void;
   onSaveOffline: () => void;
   onRemoveOffline: () => void;
   onExportWav: () => void;
@@ -37,7 +44,12 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
   isDownloading,
   isBookmarked,
   errorMessage,
+  playbackStyle,
+  musicMix,
   onPlayTrack,
+  onPlayAsSong,
+  onPlaybackStyleChange,
+  onMusicMixChange,
   onSaveOffline,
   onRemoveOffline,
   onExportWav,
@@ -51,6 +63,14 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
   const kanda = getKandaById(track.kanda);
   const granth = getGranthById(kanda.granth);
+  const raga = getRagaMeta(pickRagaForTrack(track.id, track.verseType));
+  const isSongCapable =
+    track.verseType === 'Bhajan' ||
+    track.verseType === 'Aarti' ||
+    track.verseType === 'Chalisa' ||
+    track.kanda === 'bhajan' ||
+    track.id === 'bhagwat-29' ||
+    track.id === 'shiv-57';
 
   const handleCopy = async () => {
     const text = `${track.titleHindi}\n\n${track.devanagari.join('\n')}\n\n${track.meaningEnglish}`;
@@ -99,17 +119,89 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               <p className="text-sm text-[#D6C2A8]">{track.titleEnglish}</p>
             </div>
 
-            <button
-              type="button"
-              onClick={onPlayTrack}
-              className="self-start sm:self-end inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl bg-[#D9822B] text-[#1A0D07] font-semibold text-sm hover:bg-[#E8943A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Play className="w-4 h-4 fill-current" />
-              <span>{isPlaying ? 'Playing' : 'Recite Now'}</span>
-            </button>
+            <div className="self-start sm:self-end flex items-center gap-2 shrink-0">
+              {isSongCapable && (
+                <button
+                  type="button"
+                  onClick={onPlayAsSong}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl border border-[#F2D28B]/60 bg-[#3B2113]/95 text-[#FFF0CE] font-semibold text-sm hover:bg-[#4F2C18] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Music className="w-4 h-4 text-[#F5C669]" />
+                  <span>{isPlaying && playbackStyle !== 'recite' ? 'Playing Song' : 'Play as Song'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onPlayTrack}
+                className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl bg-[#D9822B] text-[#1A0D07] font-semibold text-sm hover:bg-[#E8943A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>{isPlaying ? 'Playing' : 'Recite Now'}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Bhajan Song Accompaniment Controls */}
+      {(isSongCapable || playbackStyle !== 'recite') && (
+        <div className="rounded-xl border border-[#5A3921] bg-[#28160E] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#F5D692]">
+              <Music className="w-3.5 h-3.5 shrink-0" />
+              <span>Bhajan Song Accompaniment</span>
+            </div>
+            <div className="mt-0.5 text-[11px] text-[#CBB295]">
+              {raga.label}
+              <span className="mx-1.5" aria-hidden="true">·</span>
+              {raga.taalLabel}
+              <span className="mx-1.5" aria-hidden="true">·</span>
+              Harmonium, Tabla &amp; Manjira (offline)
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#190E08] border border-[#442A1A]">
+              {(
+                [
+                  { id: 'recite', label: 'Recite' },
+                  { id: 'song', label: 'Song' },
+                  { id: 'melody', label: 'Melody' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => onPlaybackStyleChange(m.id)}
+                  className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    playbackStyle === m.id
+                      ? 'bg-[#D9822B] text-[#1A0D07] font-semibold'
+                      : 'text-[#C4AE94] hover:text-[#FFF1D6]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            {playbackStyle !== 'recite' && (
+              <div className="flex items-center gap-2 min-w-[116px]">
+                <span className="text-[11px] text-[#CBB295] shrink-0">Music</span>
+                <input
+                  type="range"
+                  min={0.08}
+                  max={0.75}
+                  step={0.02}
+                  value={musicMix}
+                  onChange={(e) => onMusicMixChange(Number(e.target.value))}
+                  aria-label="Bhajan music accompaniment volume"
+                  className="brass-slider flex-1"
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Playback error / offline fallback notice */}
       {errorMessage && (

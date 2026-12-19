@@ -1,5 +1,5 @@
 /**
- * Web Audio API playback engine for Bolti Ramayan.
+ * Web Audio API playback engine for Sanatan Vani.
  *
  * Why Web Audio API instead of a detached HTMLAudioElement?
  * 1. Unlocking AudioContext synchronously inside a click/tap handler guarantees

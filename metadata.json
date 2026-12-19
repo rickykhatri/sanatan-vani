@@ -1,6 +1,6 @@
 {
-  "name": "Bolti Ramayan",
-  "description": "Portable devotional audio player clone of the Bolti Ramayan device featuring authentic Shri Ramcharitmanas recitation, numeric track keypad, synchronized Devanagari lyrics, and offline PWA playback.",
+  "name": "Sanatan Vani",
+  "description": "Sanatan Vani by Ricky Khatri — devotional audio player featuring Ramayan, Shrimad Bhagwat (12 Skandhas), Mahabharat, Shiv Mahapuran (7 Samhitas), Bhajan, numeric track keypad, Devanagari lyrics, and offline PWA playback.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
