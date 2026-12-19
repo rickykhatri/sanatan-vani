@@ -105,14 +105,14 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
       {/* Puran / Granth Identifier Selector */}
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2 px-0.5">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#C9AE84]">
+          <span className="text-xs font-semibold text-[var(--sv-text-muted)]">
             Scripture &amp; Puran Library
           </span>
           {selectedGranth !== 'all' && (
             <button
               type="button"
               onClick={() => handleSelectGranth('all')}
-              className="text-xs font-medium text-[#E5C178] hover:text-[#FFF0CE] cursor-pointer"
+              className="text-xs font-medium text-[var(--sv-gold)] hover:text-[var(--sv-text-strong)] cursor-pointer"
             >
               Show All ({tracks.length})
             </button>
@@ -128,24 +128,26 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                 key={granth.id}
                 type="button"
                 onClick={() => handleSelectGranth(active ? 'all' : granth.id)}
-                className={`text-left rounded-xl border p-3 min-h-[68px] transition-all cursor-pointer flex flex-col justify-between ${
+                className={`sv-interactive-card text-left rounded-xl border p-3 min-h-[68px] cursor-pointer flex flex-col justify-between ${
                   active
-                    ? 'border-[#D9822B] bg-[#3B2113] shadow-[inset_0_1px_0_rgba(247,214,146,0.28)]'
-                    : 'border-[#422819] bg-[#22140C] hover:bg-[#2D1A10]'
+                    ? 'border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] shadow-sm'
+                    : 'border-[var(--sv-border)] bg-[var(--sv-surface)] hover:bg-[var(--sv-surface-hover)]'
                 }`}
               >
-                <div className="font-hindi text-[15px] leading-snug text-[#FFF3DC] truncate">
+                <div className="font-hindi text-[15px] leading-snug text-[var(--sv-text-strong)] truncate">
                   {granth.nameHindi}
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-1 text-[11px]">
                   <span
                     className={`font-semibold truncate ${
-                      active ? 'text-[#F5D692]' : 'text-[#CCB599]'
+                      active ? 'text-[var(--sv-accent)]' : 'text-[var(--sv-text-muted)]'
                     }`}
                   >
                     {granth.shortLabel}
                   </span>
-                  <span className="font-mono text-[#B09270] tabular-nums shrink-0">{count}</span>
+                  <span className="font-mono text-[var(--sv-text-subtle)] tabular-nums shrink-0">
+                    {count}
+                  </span>
                 </div>
               </button>
             );
@@ -155,20 +157,20 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
 
       {/* Search bar */}
       <div className="relative">
-        <Search className="w-4 h-4 text-[#A98F74] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Search className="w-4 h-4 text-[var(--sv-text-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search track (01–66), Ramayan, Bhagwat, Shiv Puran, or Bhajan..."
-          className="w-full min-h-[46px] pl-10 pr-10 rounded-xl border border-[#4A2E1D] bg-[#21130C] text-sm text-[#F5ECDE] placeholder:text-[#8E755B] focus:outline-none focus:border-[#C89B4B]"
+          className="w-full min-h-[46px] pl-10 pr-10 rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface)] text-sm text-[var(--sv-text)] placeholder:text-[var(--sv-text-subtle)] focus:outline-none focus:border-[var(--sv-border-strong)] transition-colors"
         />
         {query && (
           <button
             type="button"
             onClick={() => setQuery('')}
             aria-label="Clear search"
-            className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#B59C80] hover:text-[#F5ECDE] cursor-pointer"
+            className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -185,8 +187,8 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
           }}
           className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
             selectedGranth === 'all' && filter === 'all'
-              ? 'bg-[#D9822B] text-[#1A0D07] font-semibold'
-              : 'bg-[#26160E] text-[#CCB599] border border-[#422819] hover:bg-[#331E13]'
+              ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
+              : 'bg-[var(--sv-surface)] text-[var(--sv-text-muted)] border border-[var(--sv-border)] hover:bg-[var(--sv-surface-hover)]'
           }`}
         >
           All ({tracks.length})
@@ -199,8 +201,8 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
           }}
           className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
             filter === 'bookmarks'
-              ? 'bg-[#D9822B] text-[#1A0D07] font-semibold'
-              : 'bg-[#26160E] text-[#CCB599] border border-[#422819] hover:bg-[#331E13]'
+              ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
+              : 'bg-[var(--sv-surface)] text-[var(--sv-text-muted)] border border-[var(--sv-border)] hover:bg-[var(--sv-surface-hover)]'
           }`}
         >
           <Bookmark className="w-3.5 h-3.5" />
@@ -212,7 +214,7 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
             const chalisa = tracks.find((t) => t.id === 'stuti-23-full' || t.code === '23');
             if (chalisa) onSelectTrack(chalisa);
           }}
-          className="min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors border border-[#C89B4B]/50 bg-[#382114] text-[#F2D28B] hover:bg-[#492B1A]"
+          className="min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors border border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)]"
         >
           Hanuman Chalisa
         </button>
@@ -226,8 +228,8 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
             }}
             className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               filter === kanda.id
-                ? 'bg-[#D9822B] text-[#1A0D07] font-semibold'
-                : 'bg-[#26160E] text-[#CCB599] border border-[#422819] hover:bg-[#331E13]'
+                ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
+                : 'bg-[var(--sv-surface)] text-[var(--sv-text-muted)] border border-[var(--sv-border)] hover:bg-[var(--sv-surface-hover)]'
             }`}
           >
             {kanda.nameEnglish}
@@ -237,22 +239,22 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
 
       {/* Concise Granth / Puran context strip when one scripture is selected */}
       {activeGranthInfo && (
-        <div className="rounded-xl border border-[#C89B4B]/35 bg-[#28160E] px-4 py-3 text-xs text-[#E8CFA0] leading-relaxed">
-          <span className="font-semibold text-[#F5D692]">
+        <div className="rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] px-4 py-3 text-xs text-[var(--sv-text-body)] leading-relaxed">
+          <span className="font-semibold text-[var(--sv-gold)]">
             {activeGranthInfo.nameEnglish} ({activeGranthInfo.nameHindi})
           </span>
-          <span className="mx-1.5 text-[#C89B4B]" aria-hidden="true">·</span>
+          <span className="mx-1.5 text-[var(--sv-text-subtle)]" aria-hidden="true">·</span>
           <span>{activeGranthInfo.categoryLabel}</span>
-          <span className="mx-1.5 text-[#C89B4B]" aria-hidden="true">·</span>
+          <span className="mx-1.5 text-[var(--sv-text-subtle)]" aria-hidden="true">·</span>
           <span>{activeGranthInfo.subtitle}</span>
         </div>
       )}
 
       {/* Track booklet rows */}
-      <div className="rounded-2xl border border-[#4A2E1D] bg-[#20130C] divide-y divide-[#332015] overflow-hidden">
+      <div className="rounded-2xl border border-[var(--sv-border)] bg-[var(--sv-surface)] divide-y divide-[var(--sv-border-subtle)] overflow-hidden transition-colors duration-300">
         {filteredTracks.length === 0 ? (
           <div className="p-8 text-center">
-            <p className="text-sm text-[#C4AE94]">
+            <p className="text-sm text-[var(--sv-text-muted)]">
               {filter === 'bookmarks'
                 ? 'No bookmarked verses yet. Tap Mark on the device or lyrics view to save your favorites.'
                 : 'No matching tracks found.'}
@@ -270,7 +272,7 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
               <div
                 key={track.id}
                 className={`flex items-center gap-3 px-4 py-3 transition-colors ${
-                  isActive ? 'bg-[#351E13]' : 'hover:bg-[#291910]'
+                  isActive ? 'bg-[var(--sv-surface-alt)]' : 'hover:bg-[var(--sv-surface-hover)]'
                 }`}
               >
                 {/* Track number / play affordance */}
@@ -280,10 +282,10 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                   className="flex items-center gap-3 flex-1 min-w-0 text-left min-h-[44px] cursor-pointer"
                 >
                   <div
-                    className={`w-10 h-10 rounded-xl shrink-0 flex items-center justify-center font-mono text-xs font-semibold tabular-nums border ${
+                    className={`w-10 h-10 rounded-xl shrink-0 flex items-center justify-center font-mono text-xs font-semibold tabular-nums border transition-colors ${
                       isActive
-                        ? 'bg-[#D9822B] border-[#F2D28B]/70 text-[#1A0D07]'
-                        : 'bg-[#2C1A10] border-[#4A2E1D] text-[#E5C178]'
+                        ? 'bg-[var(--sv-accent)] border-[var(--sv-border-strong)] text-[var(--sv-accent-ink)]'
+                        : 'bg-[var(--sv-surface-inset)] border-[var(--sv-border)] text-[var(--sv-gold)]'
                     }`}
                   >
                     {isActive && isPlaying ? (
@@ -299,17 +301,17 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                     <div className="flex items-center gap-2 min-w-0">
                       <span
                         className={`font-hindi text-base sm:text-[17px] leading-snug truncate ${
-                          isActive ? 'text-[#FFF4DF]' : 'text-[#F1E4D0]'
+                          isActive ? 'text-[var(--sv-text-strong)] font-medium' : 'text-[var(--sv-text)]'
                         }`}
                       >
                         {track.titleHindi}
                       </span>
                       {bookmarkedIds.has(track.id) && (
-                        <Bookmark className="w-3.5 h-3.5 text-[#E5C178] shrink-0 fill-current" />
+                        <Bookmark className="w-3.5 h-3.5 text-[var(--sv-accent)] shrink-0 fill-current" />
                       )}
                     </div>
-                    <div className="text-xs text-[#BFA68A] truncate flex items-center gap-1.5">
-                      <span className="text-[#E5C178] font-medium shrink-0">
+                    <div className="text-xs text-[var(--sv-text-muted)] truncate flex items-center gap-1.5">
+                      <span className="text-[var(--sv-gold)] font-medium shrink-0">
                         {granth.shortLabel}
                       </span>
                       <span aria-hidden="true">·</span>
@@ -321,17 +323,17 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                       {isSaved ? (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-[#A8DAB0] shrink-0">Saved</span>
+                          <span className="text-[var(--sv-success)] shrink-0">Saved</span>
                         </>
                       ) : serverCachedIds?.has(track.id) ? (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-[#E5C178] shrink-0">Studio Ready</span>
+                          <span className="text-[var(--sv-gold)] shrink-0">Studio Ready</span>
                         </>
                       ) : serverCooldownSec > 0 ? (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-[#B59C80] shrink-0">Device Voice</span>
+                          <span className="text-[var(--sv-text-subtle)] shrink-0">Device Voice</span>
                         </>
                       ) : null}
                     </div>
@@ -351,7 +353,7 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                       onClick={() => onPlayAsSong(track)}
                       title="Play as Bhajan song with harmonium & tabla"
                       aria-label={`Play ${track.titleEnglish} as song`}
-                      className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center shrink-0 text-[#E5C178] hover:bg-[#3A2215] transition-colors cursor-pointer"
+                      className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center shrink-0 text-[var(--sv-gold)] hover:bg-[var(--sv-surface-inset)] transition-colors cursor-pointer"
                     >
                       <Music className="w-4 h-4" />
                     </button>
@@ -365,12 +367,12 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                   aria-label={isSaved ? 'Saved offline' : `Save track ${track.code} offline`}
                   className={`min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                     isSaved
-                      ? 'text-[#A8DAB0] hover:bg-[#233624]'
-                      : 'text-[#C4AE94] hover:text-[#F2D28B] hover:bg-[#382115]'
+                      ? 'text-[var(--sv-success)] hover:bg-[var(--sv-success-bg)]'
+                      : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-gold)] hover:bg-[var(--sv-surface-inset)]'
                   }`}
                 >
                   {isDl ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-[#F2D28B]" />
+                    <Loader2 className="w-4 h-4 animate-spin text-[var(--sv-accent)]" />
                   ) : isSaved ? (
                     <Check className="w-4 h-4" />
                   ) : (

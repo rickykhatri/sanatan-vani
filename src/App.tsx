@@ -5,7 +5,9 @@ import { LibraryPanel } from './components/LibraryPanel';
 import { LyricsPanel } from './components/LyricsPanel';
 import { OfflineVaultPanel } from './components/OfflineVaultPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { ThemeBar } from './components/ThemeBar';
 import {
+  getGranthById,
   getKandaById,
   RAMAYAN_TRACKS,
 } from './data/ramayanCatalog';
@@ -25,6 +27,11 @@ import {
   makeCacheKey,
   saveAudioOffline,
 } from './lib/offlineDb';
+import {
+  RESOLVED_THEME_COLORS,
+  resolveThemeId,
+  ThemeChoiceId,
+} from './lib/themes';
 import { OfflineTrackMeta, RamayanTrack, ReciterVoiceId, RepeatMode } from './types';
 
 type MobileTab = 'device' | 'lyrics' | 'index' | 'offline';
@@ -39,6 +46,7 @@ const STORAGE_KEYS = {
   repeat: 'bolti_ramayan_repeat',
   playbackStyle: 'sanatan_vani_style',
   musicMix: 'sanatan_vani_music_mix',
+  theme: 'sanatan_vani_theme',
 };
 
 const SLEEP_OPTIONS = [null, 15, 30, 60] as const;
@@ -135,6 +143,23 @@ export default function App() {
     }
     return 0.28;
   });
+  const [themeChoice, setThemeChoice] = useState<ThemeChoiceId>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.theme);
+      if (
+        saved === 'auto' ||
+        saved === 'mandir' ||
+        saved === 'dawn' ||
+        saved === 'kailash' ||
+        saved === 'vrindavan'
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'auto';
+  });
   const [sleepOptionIdx, setSleepOptionIdx] = useState(0);
   const [sleepEndTimestamp, setSleepEndTimestamp] = useState<number | null>(null);
   const [sleepMinutesLeft, setSleepMinutesLeft] = useState<number | null>(null);
@@ -171,6 +196,14 @@ export default function App() {
     [activeTrackId]
   );
   const activeTrack = RAMAYAN_TRACKS[activeIndex] ?? RAMAYAN_TRACKS[0];
+  const activeGranth = useMemo(
+    () => getGranthById(getKandaById(activeTrack.kanda).granth),
+    [activeTrack.kanda]
+  );
+  const resolvedTheme = useMemo(
+    () => resolveThemeId(themeChoice, activeGranth.id),
+    [themeChoice, activeGranth.id]
+  );
 
   const offlineTrackIdsForVoice = useMemo(() => {
     const set = new Set<string>();
@@ -324,6 +357,24 @@ export default function App() {
       // ignore
     }
   }, [musicMix]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.theme, themeChoice);
+    } catch {
+      // ignore
+    }
+  }, [themeChoice]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = resolvedTheme;
+    const meta = RESOLVED_THEME_COLORS[resolvedTheme];
+    document.documentElement.classList.toggle('dark', !meta.isLight);
+    const themeMetaEl = document.querySelector('meta[name="theme-color"]');
+    if (themeMetaEl) {
+      themeMetaEl.setAttribute('content', meta.metaColor);
+    }
+  }, [resolvedTheme]);
 
   const stopSpeech = useCallback(() => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -1274,9 +1325,22 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-dvh flex flex-col">
+    <div className="relative min-h-dvh flex flex-col">
+      {/* Living ambient atmospheric backdrop */}
+      <div
+        aria-hidden="true"
+        className={`sv-ambient-backdrop ${isPoweredOn && isPlaying ? 'sv-playing-backdrop' : ''}`}
+      >
+        <div className="sv-orb sv-orb-a" />
+        <div className="sv-orb sv-orb-b" />
+        <div className="sv-orb sv-orb-c" />
+      </div>
+
       {/* Top Bar Contract: Single row, 3 balanced zones */}
-      <header className="sticky top-0 z-30 h-[56px] bg-[#180E08]/92 backdrop-blur-md border-b border-[#3D2518]">
+      <header
+        className="sticky top-0 z-30 h-[56px] backdrop-blur-md border-b border-[var(--sv-border-subtle)] transition-colors duration-300"
+        style={{ backgroundColor: 'var(--sv-header-bg)' }}
+      >
         <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
           <a
             href="#top"
@@ -1285,19 +1349,19 @@ export default function App() {
               setMobileTab('device');
               setDesktopTab('lyrics');
             }}
-            className="font-display text-lg sm:text-xl font-semibold tracking-wide text-[#F5ECDE] whitespace-nowrap shrink-0"
+            className="font-display text-lg sm:text-xl font-semibold tracking-wide text-[var(--sv-text-strong)] whitespace-nowrap shrink-0"
           >
             Sanatan Vani
           </a>
 
-          <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-[#C4AE94]">
+          <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-[var(--sv-text-muted)]">
             <button
               type="button"
               onClick={() => setDesktopTab('lyrics')}
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                 desktopTab === 'lyrics'
-                  ? 'border-[#D9822B] text-[#FFF3DC]'
-                  : 'border-transparent hover:text-[#F5ECDE]'
+                  ? 'border-[var(--sv-accent)] text-[var(--sv-text-strong)]'
+                  : 'border-transparent hover:text-[var(--sv-text)]'
               }`}
             >
               Lyrics
@@ -1307,8 +1371,8 @@ export default function App() {
               onClick={() => setDesktopTab('index')}
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                 desktopTab === 'index'
-                  ? 'border-[#D9822B] text-[#FFF3DC]'
-                  : 'border-transparent hover:text-[#F5ECDE]'
+                  ? 'border-[var(--sv-accent)] text-[var(--sv-text-strong)]'
+                  : 'border-transparent hover:text-[var(--sv-text)]'
               }`}
             >
               Track Index
@@ -1318,8 +1382,8 @@ export default function App() {
               onClick={() => setDesktopTab('offline')}
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                 desktopTab === 'offline'
-                  ? 'border-[#D9822B] text-[#FFF3DC]'
-                  : 'border-transparent hover:text-[#F5ECDE]'
+                  ? 'border-[var(--sv-accent)] text-[var(--sv-text-strong)]'
+                  : 'border-transparent hover:text-[var(--sv-text)]'
               }`}
             >
               Offline Vault
@@ -1333,11 +1397,19 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main id="top" className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-24 lg:py-8">
+      <main id="top" className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-4 pb-24 lg:py-7">
+        {/* Interactive Theme Switcher Bar */}
+        <ThemeBar
+          themeChoice={themeChoice}
+          resolvedTheme={resolvedTheme}
+          activeGranthName={activeGranth.shortLabel}
+          onSelectTheme={setThemeChoice}
+        />
+
         {/* Offline status notice when connectivity drops */}
         {!isOnline && (
-          <div className="mb-5 rounded-xl border border-[#8C5A2B] bg-[#311B0F] px-4 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm text-[#F4D9A8]">
-            <WifiOff className="w-4 h-4 shrink-0 text-[#F6B455]" />
+          <div className="mb-5 rounded-xl border border-[var(--sv-notice-border)] bg-[var(--sv-notice-bg)] px-4 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm text-[var(--sv-notice-text)]">
+            <WifiOff className="w-4 h-4 shrink-0 text-[var(--sv-accent)]" />
             <span>
               Offline mode active — playing saved recordings from your device vault ({offlineTrackIdsForVoice.size} of {RAMAYAN_TRACKS.length} cached).
             </span>
@@ -1480,17 +1552,18 @@ export default function App() {
           )}
         </div>
         {/* Clean App & Developer Footer */}
-        <footer className="mt-10 pt-5 border-t border-[#342015] text-center text-xs text-[#A88F74]">
-          <span className="font-display text-[#E5C178] tracking-wide">Sanatan Vani</span>
+        <footer className="mt-10 pt-5 border-t border-[var(--sv-border-subtle)] text-center text-xs text-[var(--sv-text-subtle)]">
+          <span className="font-display text-[var(--sv-gold)] tracking-wide">Sanatan Vani</span>
           <span className="mx-2" aria-hidden="true">·</span>
-          <span>Developed by <span className="text-[#F1DFC2] font-medium">Ricky Khatri</span></span>
+          <span>Developed by <span className="text-[var(--sv-text)] font-medium">Ricky Khatri</span></span>
         </footer>
       </main>
 
       {/* Mobile Fixed Thumb-Zone Bottom Tab Bar (60px height, keeps sticky total < 15%) */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[60px] bg-[#1A0E08]/95 backdrop-blur-md border-t border-[#422819] grid grid-cols-4 items-center"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[60px] backdrop-blur-md border-t border-[var(--sv-border-subtle)] grid grid-cols-4 items-center transition-colors duration-300"
+        style={{ backgroundColor: 'var(--sv-nav-bg)' }}
       >
         {(
           [
@@ -1508,7 +1581,7 @@ export default function App() {
               type="button"
               onClick={() => setMobileTab(tab.id)}
               className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-                active ? 'text-[#F2D28B]' : 'text-[#A89074]'
+                active ? 'text-[var(--sv-accent)]' : 'text-[var(--sv-text-muted)]'
               }`}
             >
               <Icon className="w-5 h-5" />

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
@@ -60,6 +60,11 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
   const [showTranslit, setShowTranslit] = useState(true);
   const [meaningLang, setMeaningLang] = useState<'english' | 'hindi'>('hindi');
   const [copied, setCopied] = useState(false);
+  const [focusedLineIdx, setFocusedLineIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    setFocusedLineIdx(null);
+  }, [track.id]);
 
   const kanda = getKandaById(track.kanda);
   const granth = getGranthById(kanda.granth);
@@ -92,19 +97,25 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Chapter header with scenic artwork */}
-      <div className="relative overflow-hidden rounded-2xl border border-[#4A2E1D] bg-[#24150D]">
-        <div className="relative h-36 sm:h-44 w-full">
+      {/* Chapter header with scenic artwork & measured contrast scrim */}
+      <div className="relative overflow-hidden rounded-2xl border border-[var(--sv-border)] bg-[var(--sv-surface)]">
+        <div className="relative h-40 sm:h-48 w-full">
           <img
             src={kanda.coverImage}
             alt={kanda.nameEnglish}
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#24150D] via-[#24150D]/55 to-transparent" />
-          <div className="absolute bottom-4 left-5 right-5 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-            <div>
-              <div className="text-xs text-[#E5C178] font-medium tabular-nums">
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(to top, rgba(12, 8, 6, 0.92) 0%, rgba(12, 8, 6, 0.56) 55%, rgba(12, 8, 6, 0.16) 100%)',
+            }}
+          />
+          <div className="absolute bottom-4 left-5 right-5 flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
+            <div className="min-w-0">
+              <div className="text-xs text-[#F5D692] font-medium tabular-nums">
                 {granth.nameEnglish}
                 <span className="mx-1.5" aria-hidden="true">·</span>
                 Track {track.code}
@@ -113,10 +124,10 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 <span className="mx-1.5" aria-hidden="true">·</span>
                 {track.verseType}
               </div>
-              <h2 className="mt-1 font-hindi text-2xl sm:text-3xl text-[#FFF5E2] leading-tight">
+              <h2 className="mt-1 font-hindi text-2xl sm:text-3xl text-[#FFF7E8] leading-tight">
                 {track.titleHindi}
               </h2>
-              <p className="text-sm text-[#D6C2A8]">{track.titleEnglish}</p>
+              <p className="text-sm text-[#E5D2B8]">{track.titleEnglish}</p>
             </div>
 
             <div className="self-start sm:self-end flex items-center gap-2 shrink-0">
@@ -124,7 +135,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 <button
                   type="button"
                   onClick={onPlayAsSong}
-                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl border border-[#F2D28B]/60 bg-[#3B2113]/95 text-[#FFF0CE] font-semibold text-sm hover:bg-[#4F2C18] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl border border-[#F5D692]/60 bg-black/55 backdrop-blur-sm text-[#FFF2D4] font-semibold text-sm hover:bg-black/75 active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Music className="w-4 h-4 text-[#F5C669]" />
                   <span>{isPlaying && playbackStyle !== 'recite' ? 'Playing Song' : 'Play as Song'}</span>
@@ -133,7 +144,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               <button
                 type="button"
                 onClick={onPlayTrack}
-                className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl bg-[#D9822B] text-[#1A0D07] font-semibold text-sm hover:bg-[#E8943A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold text-sm hover:bg-[var(--sv-accent-hover)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
                 <span>{isPlaying ? 'Playing' : 'Recite Now'}</span>
@@ -145,13 +156,13 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
       {/* Bhajan Song Accompaniment Controls */}
       {(isSongCapable || playbackStyle !== 'recite') && (
-        <div className="rounded-xl border border-[#5A3921] bg-[#28160E] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors duration-300">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#F5D692]">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--sv-gold)]">
               <Music className="w-3.5 h-3.5 shrink-0" />
               <span>Bhajan Song Accompaniment</span>
             </div>
-            <div className="mt-0.5 text-[11px] text-[#CBB295]">
+            <div className="mt-0.5 text-[11px] text-[var(--sv-text-muted)]">
               {raga.label}
               <span className="mx-1.5" aria-hidden="true">·</span>
               {raga.taalLabel}
@@ -161,7 +172,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#190E08] border border-[#442A1A]">
+            <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--sv-surface-inset)] border border-[var(--sv-border-subtle)]">
               {(
                 [
                   { id: 'recite', label: 'Recite' },
@@ -175,8 +186,8 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                   onClick={() => onPlaybackStyleChange(m.id)}
                   className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                     playbackStyle === m.id
-                      ? 'bg-[#D9822B] text-[#1A0D07] font-semibold'
-                      : 'text-[#C4AE94] hover:text-[#FFF1D6]'
+                      ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
+                      : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)]'
                   }`}
                 >
                   {m.label}
@@ -186,7 +197,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
             {playbackStyle !== 'recite' && (
               <div className="flex items-center gap-2 min-w-[116px]">
-                <span className="text-[11px] text-[#CBB295] shrink-0">Music</span>
+                <span className="text-[11px] text-[var(--sv-text-muted)] shrink-0">Music</span>
                 <input
                   type="range"
                   min={0.08}
@@ -205,12 +216,12 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
       {/* Playback error / offline fallback notice */}
       {errorMessage && (
-        <div className="rounded-xl border border-[#8C5328] bg-[#361D10] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <p className="text-sm text-[#F4D9A8] leading-relaxed">{errorMessage}</p>
+        <div className="rounded-xl border border-[var(--sv-notice-border)] bg-[var(--sv-notice-bg)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-sm text-[var(--sv-notice-text)] leading-relaxed">{errorMessage}</p>
           <button
             type="button"
             onClick={onUseBrowserSpeech}
-            className="min-h-[40px] px-3.5 py-2 rounded-lg border border-[#C89B4B]/45 bg-[#4D2A17] text-xs font-semibold text-[#FFF2D4] hover:bg-[#5E341D] whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[40px] px-3.5 py-2 rounded-lg border border-[var(--sv-border-strong)] bg-[var(--sv-surface)] text-xs font-semibold text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)] whitespace-nowrap shrink-0 cursor-pointer"
           >
             Use Device Voice
           </button>
@@ -218,14 +229,14 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
       )}
 
       {/* Action & reading controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#3D2518]">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--sv-border-subtle)]">
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() =>
               setFontScale((prev) => (prev === 'md' ? 'lg' : prev === 'lg' ? 'xl' : 'md'))
             }
-            className="min-h-[40px] px-3 rounded-lg border border-[#4A2E1D] bg-[#24150D] text-xs font-medium text-[#E4CFAF] hover:bg-[#321E13] whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[40px] px-3 rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface)] text-xs font-medium text-[var(--sv-text-body)] hover:bg-[var(--sv-surface-hover)] whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.97] transition-all"
           >
             Text size: {fontScale.toUpperCase()}
           </button>
@@ -233,10 +244,10 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
           <button
             type="button"
             onClick={() => setShowTranslit((v) => !v)}
-            className={`min-h-[40px] px-3 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            className={`min-h-[40px] px-3 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.97] transition-all ${
               showTranslit
-                ? 'border-[#C89B4B]/55 bg-[#3A2214] text-[#F2D28B]'
-                : 'border-[#4A2E1D] bg-[#24150D] text-[#C4AE94] hover:bg-[#321E13]'
+                ? 'border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)]'
+                : 'border-[var(--sv-border)] bg-[var(--sv-surface)] text-[var(--sv-text-muted)] hover:bg-[var(--sv-surface-hover)]'
             }`}
           >
             Transliteration
@@ -248,10 +259,10 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
             type="button"
             onClick={onToggleBookmark}
             aria-label="Toggle bookmark"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-[#4A2E1D] bg-[#24150D] text-[#E4CFAF] hover:bg-[#321E13] cursor-pointer"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface)] text-[var(--sv-text-body)] hover:bg-[var(--sv-surface-hover)] cursor-pointer active:scale-[0.95] transition-all"
           >
             {isBookmarked ? (
-              <BookmarkCheck className="w-4 h-4 text-[#F2D28B]" />
+              <BookmarkCheck className="w-4 h-4 text-[var(--sv-accent)]" />
             ) : (
               <Bookmark className="w-4 h-4" />
             )}
@@ -261,9 +272,9 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
             type="button"
             onClick={handleCopy}
             aria-label="Copy verse text"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-[#4A2E1D] bg-[#24150D] text-[#E4CFAF] hover:bg-[#321E13] cursor-pointer"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface)] text-[var(--sv-text-body)] hover:bg-[var(--sv-surface-hover)] cursor-pointer active:scale-[0.95] transition-all"
           >
-            {copied ? <Check className="w-4 h-4 text-[#A8DAB0]" /> : <Copy className="w-4 h-4" />}
+            {copied ? <Check className="w-4 h-4 text-[var(--sv-success)]" /> : <Copy className="w-4 h-4" />}
           </button>
 
           {isSavedOffline ? (
@@ -271,17 +282,17 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               <button
                 type="button"
                 onClick={onExportWav}
-                title="Download WAV file to device"
-                className="min-h-[40px] px-3 rounded-lg border border-[#5B4529] bg-[#2C1C10] text-xs font-medium text-[#E8CFA0] hover:bg-[#3B2616] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                title="Download audio file to device"
+                className="min-h-[40px] px-3 rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface)] text-xs font-medium text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <FileDown className="w-4 h-4" />
-                <span>WAV</span>
+                <span>Export</span>
               </button>
               <button
                 type="button"
                 onClick={onRemoveOffline}
                 title="Remove cached offline audio"
-                className="min-h-[40px] px-3 rounded-lg border border-[#4F6B4E] bg-[#1F2E20] text-xs font-medium text-[#B8DFBE] hover:bg-[#293D2A] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[40px] px-3 rounded-lg border border-[var(--sv-success-border)] bg-[var(--sv-success-bg)] text-xs font-medium text-[var(--sv-success)] hover:opacity-90 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span className="tabular-nums">Saved · {formatBytes(savedSizeBytes)}</span>
@@ -292,7 +303,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               type="button"
               onClick={onSaveOffline}
               disabled={isDownloading}
-              className="min-h-[40px] px-3.5 rounded-lg border border-[#C89B4B]/45 bg-[#331E12] text-xs font-semibold text-[#F2D28B] hover:bg-[#422717] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+              className="min-h-[40px] px-3.5 rounded-lg border border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] text-xs font-semibold text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
             >
               {isDownloading ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -305,32 +316,50 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
         </div>
       </div>
 
-      {/* Primary Devanagari Verse Card */}
-      <div className="rounded-2xl border border-[#4A2E1D] bg-[#22140C] p-6 sm:p-8 text-center">
-        <div className="space-y-3 sm:space-y-4">
+      {/* Primary Interactive Devanagari Verse Card (Tap any line to highlight focus) */}
+      <div className="rounded-2xl border border-[var(--sv-border)] bg-[var(--sv-surface)] p-5 sm:p-8 text-center transition-colors duration-300">
+        <div className="mb-3 text-[11px] text-[var(--sv-text-subtle)]">
+          Tap any line to highlight your place while chanting
+        </div>
+        <div className="space-y-1.5 sm:space-y-2">
           {track.devanagari.map((line, i) => {
             const isSectionHeading = line.trim().endsWith('—');
-            return isSectionHeading ? (
-              <p
+            const isFocused = focusedLineIdx === i;
+            if (isSectionHeading) {
+              return (
+                <p
+                  key={i}
+                  className={`font-hindi text-base sm:text-lg font-medium text-[var(--sv-gold)] tracking-wider ${
+                    i > 0 ? 'pt-5 pb-1' : 'pb-1'
+                  }`}
+                >
+                  {line}
+                </p>
+              );
+            }
+            return (
+              <button
                 key={i}
-                className={`font-hindi text-base sm:text-lg font-medium text-[#E5C178] tracking-wider ${
-                  i > 0 ? 'pt-4' : ''
+                type="button"
+                onClick={() => setFocusedLineIdx((prev) => (prev === i ? null : i))}
+                className={`block w-full rounded-xl px-3 py-1.5 transition-all duration-150 cursor-pointer font-hindi tracking-wide text-center ${verseSizeClass} ${
+                  isFocused
+                    ? 'bg-[var(--sv-surface-alt)] text-[var(--sv-text-strong)] ring-1 ring-[var(--sv-border-strong)]'
+                    : focusedLineIdx !== null
+                      ? 'text-[var(--sv-text-muted)] opacity-60 hover:opacity-100 hover:bg-[var(--sv-surface-hover)]'
+                      : 'text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]'
                 }`}
               >
                 {line}
-              </p>
-            ) : (
-              <p key={i} className={`font-hindi text-[#FFF4DF] tracking-wide ${verseSizeClass}`}>
-                {line}
-              </p>
+              </button>
             );
           })}
         </div>
 
         {showTranslit && (
-          <div className="mt-6 pt-5 border-t border-[#3E2618] space-y-1.5">
+          <div className="mt-6 pt-5 border-t border-[var(--sv-border-subtle)] space-y-1.5">
             {track.transliteration.map((line, i) => (
-              <p key={i} className="text-sm sm:text-[15px] italic text-[#CCB599] leading-relaxed">
+              <p key={i} className="text-sm sm:text-[15px] italic text-[var(--sv-text-muted)] leading-relaxed">
                 {line}
               </p>
             ))}
@@ -339,19 +368,19 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
       </div>
 
       {/* Bhavarth / Meaning Toggle */}
-      <div className="rounded-2xl border border-[#4A2E1D] bg-[#20130C] p-5 sm:p-6">
-        <div className="flex items-center justify-between gap-4 pb-3 border-b border-[#3A2417]">
-          <h3 className="text-sm font-semibold text-[#F2D28B]">
+      <div className="rounded-2xl border border-[var(--sv-border)] bg-[var(--sv-surface)] p-5 sm:p-6 transition-colors duration-300">
+        <div className="flex items-center justify-between gap-4 pb-3 border-b border-[var(--sv-border-subtle)]">
+          <h3 className="text-sm font-semibold text-[var(--sv-gold)]">
             {meaningLang === 'hindi' ? 'भावार्थ (Meaning in Hindi)' : 'Meaning in English'}
           </h3>
-          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#160C07] border border-[#3E2618]">
+          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--sv-surface-inset)] border border-[var(--sv-border-subtle)]">
             <button
               type="button"
               onClick={() => setMeaningLang('hindi')}
               className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                 meaningLang === 'hindi'
-                  ? 'bg-[#3C2315] text-[#FFF1D6]'
-                  : 'text-[#B59C80] hover:text-[#F5ECDE]'
+                  ? 'bg-[var(--sv-surface-alt)] text-[var(--sv-text-strong)]'
+                  : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text)]'
               }`}
             >
               हिन्दी
@@ -361,8 +390,8 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               onClick={() => setMeaningLang('english')}
               className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                 meaningLang === 'english'
-                  ? 'bg-[#3C2315] text-[#FFF1D6]'
-                  : 'text-[#B59C80] hover:text-[#F5ECDE]'
+                  ? 'bg-[var(--sv-surface-alt)] text-[var(--sv-text-strong)]'
+                  : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text)]'
               }`}
             >
               English
@@ -370,7 +399,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
           </div>
         </div>
         <p
-          className={`mt-4 text-[#E6D6BF] leading-relaxed max-w-[70ch] ${
+          className={`mt-4 text-[var(--sv-text-body)] leading-relaxed max-w-[70ch] ${
             meaningLang === 'hindi' ? 'font-hindi text-lg sm:text-xl leading-[1.8]' : 'text-[15px] sm:text-base'
           }`}
         >
