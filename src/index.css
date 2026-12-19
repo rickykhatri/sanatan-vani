@@ -1,0 +1,181 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cinzel", Georgia, serif;
+  --font-hindi: "Tiro Devanagari Hindi", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    background-color: #180e08;
+    color: #f5ecde;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    min-height: 100dvh;
+    overflow-x: hidden;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 20% 0%, rgba(118, 42, 20, 0.28), transparent 60%),
+      radial-gradient(ellipse 60% 45% at 85% 100%, rgba(180, 114, 38, 0.14), transparent 55%);
+  }
+
+  /* Custom subtle scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #1b100a;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #4e311f;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #6c462e;
+  }
+}
+
+/* Tactile brass speaker grille perforation pattern */
+.speaker-grille {
+  background-color: #1a0c07;
+  background-image:
+    radial-gradient(circle at center, #0d0603 34%, transparent 38%),
+    radial-gradient(circle at center, rgba(226, 180, 98, 0.16) 44%, transparent 48%);
+  background-size: 11px 11px;
+  background-position: 0 0, 0 0.5px;
+}
+
+/* Tactile wood/lacquer grain subtle texture */
+.lacquer-body {
+  background: linear-gradient(160deg, #5c2015 0%, #3d140d 55%, #2b0d08 100%);
+  box-shadow:
+    0 24px 55px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(247, 214, 146, 0.28),
+    inset 0 -2px 8px rgba(0, 0, 0, 0.55);
+}
+
+/* Hardware LCD backlit display */
+.lcd-screen {
+  background: linear-gradient(180deg, #2d2112 0%, #23180c 100%);
+  box-shadow:
+    inset 0 3px 10px rgba(0, 0, 0, 0.8),
+    inset 0 0 0 1px rgba(212, 162, 76, 0.22),
+    0 1px 0 rgba(255, 224, 158, 0.15);
+}
+
+.lcd-screen-active {
+  background: linear-gradient(180deg, #3b2a14 0%, #2b1d0d 100%);
+  box-shadow:
+    inset 0 3px 10px rgba(0, 0, 0, 0.7),
+    inset 0 0 22px rgba(224, 134, 40, 0.14),
+    inset 0 0 0 1px rgba(229, 178, 84, 0.38),
+    0 1px 0 rgba(255, 224, 158, 0.2);
+}
+
+/* Tactile physical key button */
+.hw-key {
+  background: linear-gradient(180deg, #3f2419 0%, #2b1710 100%);
+  box-shadow:
+    0 3px 0 #160a05,
+    0 5px 10px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(244, 211, 146, 0.18);
+  transition: transform 90ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 90ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hw-key:hover {
+  background: linear-gradient(180deg, #4b2b1e 0%, #341c13 100%);
+}
+
+.hw-key:active {
+  transform: translateY(2px);
+  box-shadow:
+    0 1px 0 #160a05,
+    0 2px 4px rgba(0, 0, 0, 0.5),
+    inset 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+/* Brass primary hardware key */
+.hw-key-brass {
+  background: linear-gradient(180deg, #e7be6d 0%, #c08c32 55%, #9b6c1e 100%);
+  box-shadow:
+    0 4px 0 #593b0d,
+    0 8px 18px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 245, 214, 0.65);
+  transition: transform 90ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 90ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hw-key-brass:hover {
+  background: linear-gradient(180deg, #f0ca7d 0%, #cb9638 55%, #a87522 100%);
+}
+
+.hw-key-brass:active {
+  transform: translateY(2px);
+  box-shadow:
+    0 2px 0 #593b0d,
+    0 4px 8px rgba(0, 0, 0, 0.55),
+    inset 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+/* Volume & scrub range input */
+input[type="range"].brass-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 9999px;
+  background: #3d2417;
+  outline: none;
+}
+
+input[type="range"].brass-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #f2d28b 0%, #c79033 100%);
+  border: 2px solid #2b1710;
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+}
+
+input[type="range"].brass-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #f2d28b 0%, #c79033 100%);
+  border: 2px solid #2b1710;
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+}
+
+/* Subtle speaker pulse ring animation (compositor-only) */
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.45;
+  }
+  70% {
+    transform: scale(1.06);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.06);
+    opacity: 0;
+  }
+}
+
+.speaker-pulse {
+  animation: pulse-ring 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speaker-pulse {
+    animation: none;
+    opacity: 0;
+  }
+}

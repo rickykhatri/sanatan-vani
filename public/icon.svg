@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#6A2316" />
+      <stop offset="65%" stop-color="#3E140C" />
+      <stop offset="100%" stop-color="#1E0C07" />
+    </radialGradient>
+    <linearGradient id="brass" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F2D28B" />
+      <stop offset="50%" stop-color="#C9973E" />
+      <stop offset="100%" stop-color="#8C6220" />
+    </linearGradient>
+    <linearGradient id="saffron" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFBB55" />
+      <stop offset="100%" stop-color="#D96B1A" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)" />
+  <rect x="26" y="26" width="460" height="460" rx="88" stroke="url(#brass)" stroke-width="5" stroke-opacity="0.55" />
+  <circle cx="256" cy="256" r="154" fill="#210D08" stroke="url(#brass)" stroke-width="10" />
+  <circle cx="256" cy="256" r="126" stroke="url(#brass)" stroke-width="2" stroke-dasharray="6 10" stroke-opacity="0.7" />
+  <!-- Speaker ring lotus petals -->
+  <g stroke="url(#brass)" stroke-width="2.5" stroke-opacity="0.45">
+    <line x1="256" y1="108" x2="256" y2="146" />
+    <line x1="256" y1="366" x2="256" y2="404" />
+    <line x1="108" y1="256" x2="146" y2="256" />
+    <line x1="366" y1="256" x2="404" y2="256" />
+    <line x1="151" y1="151" x2="178" y2="178" />
+    <line x1="334" y1="334" x2="361" y2="361" />
+    <line x1="361" y1="151" x2="334" y2="178" />
+    <line x1="178" y1="334" x2="151" y2="361" />
+  </g>
+  <!-- Stylized diya flame emblem -->
+  <path d="M256 154 C284 196 302 222 302 252 C302 279 281 298 256 298 C231 298 210 279 210 252 C210 222 228 196 256 154 Z" fill="url(#saffron)" />
+  <path d="M256 196 C270 220 278 234 278 250 C278 264 268 274 256 274 C244 274 234 264 234 250 C234 234 242 220 256 196 Z" fill="#FFF1C9" />
+  <!-- Diya lamp bowl -->
+  <path d="M180 302 Q256 322 332 302 C318 338 292 354 256 354 C220 354 194 338 180 302 Z" fill="url(#brass)" />
+  <rect x="218" y="352" width="76" height="12" rx="6" fill="url(#brass)" />
+</svg>

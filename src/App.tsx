@@ -1,0 +1,1215 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, Disc3, HardDrive, ListMusic, WifiOff } from 'lucide-react';
+import { BoltiDevice } from './components/BoltiDevice';
+import { LibraryPanel } from './components/LibraryPanel';
+import { LyricsPanel } from './components/LyricsPanel';
+import { OfflineVaultPanel } from './components/OfflineVaultPanel';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import {
+  getKandaById,
+  RAMAYAN_TRACKS,
+} from './data/ramayanCatalog';
+import { useOnlineStatus } from './hooks/usePWAInstall';
+import { devotionalAudio } from './lib/ambientAudio';
+import { RamayanAudioPlayer } from './lib/audioPlayer';
+import {
+  clearAllOfflineAudio,
+  deleteOfflineAudio,
+  getOfflineAudioBlob,
+  listOfflineTracks,
+  makeCacheKey,
+  saveAudioOffline,
+} from './lib/offlineDb';
+import { OfflineTrackMeta, RamayanTrack, ReciterVoiceId, RepeatMode } from './types';
+
+type MobileTab = 'device' | 'lyrics' | 'index' | 'offline';
+type DesktopTab = 'lyrics' | 'index' | 'offline';
+
+const STORAGE_KEYS = {
+  lastTrackId: 'bolti_ramayan_last_track',
+  bookmarks: 'bolti_ramayan_bookmarks',
+  voice: 'bolti_ramayan_voice',
+  volume: 'bolti_ramayan_volume',
+  speed: 'bolti_ramayan_speed',
+  repeat: 'bolti_ramayan_repeat',
+};
+
+const SLEEP_OPTIONS = [null, 15, 30, 60] as const;
+
+export default function App() {
+  const isOnline = useOnlineStatus();
+
+  const [isPoweredOn, setIsPoweredOn] = useState(true);
+  const [mobileTab, setMobileTab] = useState<MobileTab>('device');
+  const [desktopTab, setDesktopTab] = useState<DesktopTab>('lyrics');
+
+  const [activeTrackId, setActiveTrackId] = useState<string>(() => {
+    try {
+      const savedRaw = localStorage.getItem(STORAGE_KEYS.lastTrackId);
+      const saved = savedRaw === 'stuti-23' ? 'stuti-23-full' : savedRaw;
+      if (saved && RAMAYAN_TRACKS.some((t) => t.id === saved)) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return RAMAYAN_TRACKS[0].id;
+  });
+
+  const [selectedVoice, setSelectedVoice] = useState<ReciterVoiceId>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.voice);
+      if (saved === 'Charon' || saved === 'Fenrir' || saved === 'Kore') return saved;
+    } catch {
+      // ignore
+    }
+    return 'Charon';
+  });
+
+  const [volume, setVolume] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(STORAGE_KEYS.volume));
+      if (Number.isFinite(saved) && saved >= 0 && saved <= 1) return saved;
+    } catch {
+      // ignore
+    }
+    return 0.85;
+  });
+
+  const [playbackRate, setPlaybackRate] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(STORAGE_KEYS.speed));
+      if (saved === 0.75 || saved === 1 || saved === 1.25) return saved;
+    } catch {
+      // ignore
+    }
+    return 1;
+  });
+
+  const [repeatMode, setRepeatMode] = useState<RepeatMode>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.repeat);
+      if (saved === 'off' || saved === 'one' || saved === 'all') return saved;
+    } catch {
+      // ignore
+    }
+    return 'all';
+  });
+
+  const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.bookmarks);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return new Set(parsed.map((id) => (id === 'stuti-23' ? 'stuti-23-full' : id)));
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return new Set(['bal-03', 'sundar-15', 'stuti-23-full']);
+  });
+
+  const [tanpuraOn, setTanpuraOn] = useState(false);
+  const [sleepOptionIdx, setSleepOptionIdx] = useState(0);
+  const [sleepEndTimestamp, setSleepEndTimestamp] = useState<number | null>(null);
+  const [sleepMinutesLeft, setSleepMinutesLeft] = useState<number | null>(null);
+
+  // Web Audio API player ref
+  const playerRef = useRef<RamayanAudioPlayer | null>(null);
+  const playRequestIdRef = useRef(0);
+  const batchCancelRef = useRef(false);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
+  const [audioSource, setAudioSource] = useState<'offline' | 'network' | 'speech' | null>(null);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Offline IndexedDB vault state
+  const [offlineMetaList, setOfflineMetaList] = useState<OfflineTrackMeta[]>([]);
+  const [serverCachedKeys, setServerCachedKeys] = useState<Set<string>>(new Set());
+  const [serverCooldownSec, setServerCooldownSec] = useState<number>(0);
+  const [downloadingTrackIds, setDownloadingTrackIds] = useState<Set<string>>(new Set());
+  const [batchState, setBatchState] = useState<{
+    active: boolean;
+    label: string;
+    completed: number;
+    total: number;
+    errors: number;
+  } | null>(null);
+
+  const activeIndex = useMemo(
+    () => Math.max(0, RAMAYAN_TRACKS.findIndex((t) => t.id === activeTrackId)),
+    [activeTrackId]
+  );
+  const activeTrack = RAMAYAN_TRACKS[activeIndex] ?? RAMAYAN_TRACKS[0];
+
+  const offlineTrackIdsForVoice = useMemo(() => {
+    const set = new Set<string>();
+    offlineMetaList.forEach((m) => {
+      if (m.voice === selectedVoice) set.add(m.trackId);
+    });
+    return set;
+  }, [offlineMetaList, selectedVoice]);
+
+  const serverCachedIdsForVoice = useMemo(() => {
+    const set = new Set<string>();
+    RAMAYAN_TRACKS.forEach((t) => {
+      if (serverCachedKeys.has(makeCacheKey(t.id, selectedVoice))) set.add(t.id);
+    });
+    return set;
+  }, [serverCachedKeys, selectedVoice]);
+
+  const activeOfflineMeta = useMemo(
+    () => offlineMetaList.find((m) => m.trackId === activeTrack.id && m.voice === selectedVoice),
+    [offlineMetaList, activeTrack.id, selectedVoice]
+  );
+
+  // Load offline catalog metadata on mount
+  const refreshOfflineMeta = useCallback(async () => {
+    const list = await listOfflineTracks();
+    setOfflineMetaList(list);
+  }, []);
+
+  const refreshServerCacheStatus = useCallback(async () => {
+    if (!navigator.onLine) return;
+    try {
+      const items = RAMAYAN_TRACKS.flatMap((track) =>
+        (['Charon', 'Fenrir', 'Kore'] as ReciterVoiceId[]).map((voice) => ({
+          trackId: track.id,
+          voice,
+          text: track.ttsText,
+        }))
+      );
+      const res = await fetch('/api/tts/check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items }),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        cachedKeys?: string[];
+        rateLimited?: boolean;
+        retryAfterSec?: number;
+      };
+      if (Array.isArray(data.cachedKeys)) {
+        setServerCachedKeys(new Set(data.cachedKeys));
+      }
+      setServerCooldownSec(data.rateLimited ? Number(data.retryAfterSec || 60) : 0);
+    } catch {
+      // Ignore offline / transient errors
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshOfflineMeta();
+    refreshServerCacheStatus();
+  }, [refreshOfflineMeta, refreshServerCacheStatus]);
+
+  useEffect(() => {
+    if (isOnline) {
+      refreshServerCacheStatus();
+    }
+  }, [isOnline, refreshServerCacheStatus]);
+
+  // Tick down the server rate-limit cooldown live and auto-recheck when it resets
+  useEffect(() => {
+    if (serverCooldownSec <= 0) return undefined;
+    const timer = setInterval(() => {
+      setServerCooldownSec((prev) => {
+        if (prev <= 1) {
+          refreshServerCacheStatus();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [serverCooldownSec > 0, refreshServerCacheStatus]);
+
+  // Persist user preferences
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.lastTrackId, activeTrackId);
+    } catch {
+      // ignore
+    }
+  }, [activeTrackId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.voice, selectedVoice);
+    } catch {
+      // ignore
+    }
+  }, [selectedVoice]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.volume, String(volume));
+    } catch {
+      // ignore
+    }
+    playerRef.current?.setVolume(volume);
+    if (tanpuraOn && isPoweredOn) {
+      devotionalAudio.setTanpuraDrone(true, Math.max(0.015, volume * 0.08));
+    }
+  }, [volume, tanpuraOn, isPoweredOn]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.speed, String(playbackRate));
+    } catch {
+      // ignore
+    }
+    playerRef.current?.setPlaybackRate(playbackRate);
+  }, [playbackRate]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.repeat, repeatMode);
+    } catch {
+      // ignore
+    }
+  }, [repeatMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.bookmarks, JSON.stringify(Array.from(bookmarkedIds)));
+    } catch {
+      // ignore
+    }
+  }, [bookmarkedIds]);
+
+  const stopSpeech = useCallback(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }, []);
+
+  const stopAllPlayback = useCallback(() => {
+    playRequestIdRef.current += 1;
+    stopSpeech();
+    playerRef.current?.stop();
+    setIsPlaying(false);
+    setIsLoadingAudio(false);
+  }, [stopSpeech]);
+
+  // Tanpura ambient drone synchronization
+  useEffect(() => {
+    devotionalAudio.setTanpuraDrone(isPoweredOn && tanpuraOn, Math.max(0.015, volume * 0.08));
+    return () => {
+      devotionalAudio.setTanpuraDrone(false);
+    };
+  }, [isPoweredOn, tanpuraOn, volume]);
+
+  // Sleep timer countdown
+  useEffect(() => {
+    if (!sleepEndTimestamp || !isPoweredOn) {
+      setSleepMinutesLeft(null);
+      return undefined;
+    }
+    const update = () => {
+      const msLeft = sleepEndTimestamp - Date.now();
+      if (msLeft <= 0) {
+        stopAllPlayback();
+        setTanpuraOn(false);
+        setSleepEndTimestamp(null);
+        setSleepOptionIdx(0);
+        setSleepMinutesLeft(null);
+      } else {
+        setSleepMinutesLeft(Math.ceil(msLeft / 60000));
+      }
+    };
+    update();
+    const timer = setInterval(update, 15000);
+    return () => clearInterval(timer);
+  }, [sleepEndTimestamp, isPoweredOn, stopAllPlayback]);
+
+  // Fetch recitation WAV from backend API
+  const fetchTrackWav = useCallback(
+    async (track: RamayanTrack, voice: ReciterVoiceId): Promise<Blob> => {
+      const response = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          trackId: track.id,
+          text: track.ttsText,
+          voice,
+          style: track.reciterStyle,
+        }),
+      });
+      if (!response.ok) {
+        let message = 'Unable to load recitation audio right now.';
+        let code = '';
+        let retryAfterSec = 0;
+        try {
+          const data = await response.json();
+          if (typeof data?.error === 'string') message = data.error;
+          if (typeof data?.code === 'string') code = data.code;
+          if (typeof data?.retryAfterSec === 'number') retryAfterSec = data.retryAfterSec;
+        } catch {
+          // keep default message
+        }
+        if (response.status === 429 || code === 'RATE_LIMIT') {
+          setServerCooldownSec(retryAfterSec > 0 ? retryAfterSec : 3600);
+        }
+        const err = new Error(message) as Error & { status?: number; code?: string };
+        err.status = response.status;
+        err.code = code || (response.status === 429 ? 'RATE_LIMIT' : '');
+        throw err;
+      }
+      const blob = await response.blob();
+      if (blob.size < 100) {
+        throw new Error('Received empty audio response from server.');
+      }
+      setServerCachedKeys((prev) => new Set(prev).add(makeCacheKey(track.id, voice)));
+      return blob;
+    },
+    []
+  );
+
+  // Fetch free Hindi MP3 recitation (no API key or daily quota limit)
+  const fetchFreeHindiMp3 = useCallback(async (track: RamayanTrack): Promise<Blob> => {
+    const response = await fetch('/api/tts/free', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: track.ttsText }),
+    });
+    if (!response.ok) {
+      let message = 'Unable to load free Hindi audio right now.';
+      try {
+        const data = await response.json();
+        if (typeof data?.error === 'string') message = data.error;
+      } catch {
+        // keep default
+      }
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    if (blob.size < 200) {
+      throw new Error('Received empty audio response.');
+    }
+    return blob;
+  }, []);
+
+  // Browser speech synthesis fallback when offline or studio quota cooling down
+  const playWithBrowserSpeech = useCallback(
+    (track: RamayanTrack, preserveNotice = false) => {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        setErrorMessage('Device speech synthesis is not supported here. Connect once to download WAV audio.');
+        return;
+      }
+      stopAllPlayback();
+      if (!preserveNotice) {
+        setErrorMessage(null);
+      }
+      setAudioSource('speech');
+      setCurrentTime(0);
+      setDuration(track.durationSec);
+
+      const utter = new SpeechSynthesisUtterance(track.ttsText);
+      utter.lang = 'hi-IN';
+      utter.rate = Math.max(0.65, Math.min(1.25, playbackRate * 0.88));
+      utter.volume = volume;
+      const voices = window.speechSynthesis.getVoices();
+      const hindiVoice = voices.find((v) => v.lang.toLowerCase().startsWith('hi'));
+      if (hindiVoice) utter.voice = hindiVoice;
+
+      utter.onstart = () => setIsPlaying(true);
+      utter.onend = () => {
+        setIsPlaying(false);
+        setAudioSource(null);
+      };
+      utter.onerror = () => {
+        setIsPlaying(false);
+        setAudioSource(null);
+        setErrorMessage('Device voice unavailable. Please try studio audio again.');
+      };
+      window.speechSynthesis.speak(utter);
+    },
+    [playbackRate, volume, stopAllPlayback]
+  );
+
+  // Play track (unlocks Web Audio synchronously -> IndexedDB offline WAV -> network WAV + auto-cache)
+  const loadAndPlayTrack = useCallback(
+    async (track: RamayanTrack, voice: ReciterVoiceId = selectedVoice) => {
+      if (!isPoweredOn) return;
+      // Unlock AudioContext synchronously while still inside user gesture call stack
+      playerRef.current?.unlock();
+
+      const reqId = ++playRequestIdRef.current;
+      stopSpeech();
+      playerRef.current?.pause();
+      setErrorMessage(null);
+      setIsLoadingAudio(true);
+
+      const cacheKey = makeCacheKey(track.id, voice);
+
+      try {
+        let blob = await getOfflineAudioBlob(track.id, voice);
+        let source: 'offline' | 'network' = 'offline';
+
+        if (!blob) {
+          const isCachedOnServer = serverCachedKeys.has(cacheKey);
+          if (!navigator.onLine) {
+            throw new Error(
+              `Track ${track.code} is not saved offline yet. Connect once to download studio audio, or tap Use Device Voice.`
+            );
+          }
+          // Avoid firing doomed API calls while studio quota is cooling down
+          if (!isCachedOnServer && serverCooldownSec > 0) {
+            setIsLoadingAudio(false);
+            setErrorMessage(
+              `Studio audio daily quota reached — playing Track ${track.code} with Hindi Device Voice.`
+            );
+            playWithBrowserSpeech(track, true);
+            return;
+          }
+          blob = await fetchTrackWav(track, voice);
+          source = 'network';
+          // Auto-cache played audio into IndexedDB for instant future offline playback
+          try {
+            await saveAudioOffline(track.id, voice, blob);
+            await refreshOfflineMeta();
+          } catch {
+            // Non-fatal if storage quota exceeded
+          }
+        }
+
+        if (reqId !== playRequestIdRef.current) return;
+
+        const player = playerRef.current;
+        if (!player) {
+          throw new Error('Audio engine failed to initialize.');
+        }
+
+        player.setVolume(volume);
+        player.setPlaybackRate(playbackRate);
+        setAudioSource(source);
+        await player.loadAndPlayBlob(blob, cacheKey);
+      } catch (err: unknown) {
+        if (reqId !== playRequestIdRef.current) return;
+        const typedErr = err as Error & { status?: number; code?: string };
+        if (typedErr?.status === 429 || typedErr?.code === 'RATE_LIMIT') {
+          setIsLoadingAudio(false);
+          setErrorMessage(
+            typedErr.message ||
+              'Studio audio daily quota reached — switched to Hindi Device Voice.'
+          );
+          playWithBrowserSpeech(track, true);
+          return;
+        }
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Unable to play this track. Connect to internet or use device voice.';
+        setErrorMessage(msg);
+        setIsPlaying(false);
+        setAudioSource(null);
+      } finally {
+        if (reqId === playRequestIdRef.current) {
+          setIsLoadingAudio(false);
+        }
+      }
+    },
+    [
+      isPoweredOn,
+      selectedVoice,
+      stopSpeech,
+      serverCachedKeys,
+      serverCooldownSec,
+      playWithBrowserSpeech,
+      fetchTrackWav,
+      refreshOfflineMeta,
+      volume,
+      playbackRate,
+    ]
+  );
+
+  // Advance helpers
+  const goToIndex = useCallback(
+    (index: number, autoPlay = true) => {
+      const normalized = (index + RAMAYAN_TRACKS.length) % RAMAYAN_TRACKS.length;
+      const nextTrack = RAMAYAN_TRACKS[normalized];
+      setActiveTrackId(nextTrack.id);
+      setCurrentTime(0);
+      setDuration(nextTrack.durationSec);
+      setErrorMessage(null);
+      if (autoPlay && isPoweredOn) {
+        playerRef.current?.unlock();
+        devotionalAudio.playTempleBell(0.08 * Math.max(0.2, volume));
+        loadAndPlayTrack(nextTrack);
+      } else {
+        stopAllPlayback();
+      }
+    },
+    [isPoweredOn, volume, loadAndPlayTrack, stopAllPlayback]
+  );
+
+  const handleTrackEndRef = useRef<() => void>(() => {});
+  handleTrackEndRef.current = () => {
+    if (repeatMode === 'one') {
+      playerRef.current?.seek(0);
+      playerRef.current?.resume();
+      return;
+    }
+    if (repeatMode === 'all') {
+      goToIndex(activeIndex + 1, true);
+      return;
+    }
+    setIsPlaying(false);
+  };
+
+  // Initialize RamayanAudioPlayer once
+  useEffect(() => {
+    const player = new RamayanAudioPlayer({
+      onTimeUpdate: (t) => setCurrentTime(t),
+      onDurationChange: (d) => {
+        if (Number.isFinite(d) && d > 0) setDuration(d);
+      },
+      onPlayingChange: (playing) => setIsPlaying(playing),
+      onEnded: () => handleTrackEndRef.current(),
+    });
+    player.setVolume(volume);
+    player.setPlaybackRate(playbackRate);
+    playerRef.current = player;
+
+    return () => {
+      player.destroy();
+      playerRef.current = null;
+      stopSpeech();
+    };
+    // Intentionally initialize player once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Android lock screen & notification media controls (Media Session API)
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const kanda = getKandaById(activeTrack.kanda);
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: `${activeTrack.code} · ${activeTrack.titleHindi}`,
+        artist: `${activeTrack.titleEnglish} — Sanatan Vani`,
+        album: `${kanda.nameEnglish} (${kanda.nameHindi})`,
+        artwork: [
+          { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+        ],
+      });
+      navigator.mediaSession.setActionHandler('play', () => {
+        const key = makeCacheKey(activeTrack.id, selectedVoice);
+        if (playerRef.current?.getLoadedKey() === key && playerRef.current.hasLoadedAudio()) {
+          playerRef.current.resume();
+        } else {
+          loadAndPlayTrack(activeTrack);
+        }
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        playerRef.current?.pause();
+        stopSpeech();
+      });
+      navigator.mediaSession.setActionHandler('previoustrack', () => goToIndex(activeIndex - 1, true));
+      navigator.mediaSession.setActionHandler('nexttrack', () => goToIndex(activeIndex + 1, true));
+    } catch {
+      // MediaSession partially unsupported
+    }
+  }, [activeTrack, activeIndex, selectedVoice, goToIndex, loadAndPlayTrack, stopSpeech]);
+
+  const handleTogglePower = () => {
+    if (isPoweredOn) {
+      stopAllPlayback();
+      setIsPoweredOn(false);
+    } else {
+      setIsPoweredOn(true);
+      playerRef.current?.unlock();
+      devotionalAudio.playTempleBell(0.11 * Math.max(0.25, volume));
+    }
+  };
+
+  const handleTogglePlay = () => {
+    if (!isPoweredOn) return;
+    playerRef.current?.unlock();
+
+    if (isPlaying) {
+      if (audioSource === 'speech') {
+        stopSpeech();
+        setIsPlaying(false);
+      } else {
+        playerRef.current?.pause();
+      }
+      return;
+    }
+
+    const expectedKey = makeCacheKey(activeTrack.id, selectedVoice);
+    if (
+      audioSource !== 'speech' &&
+      playerRef.current?.getLoadedKey() === expectedKey &&
+      playerRef.current.hasLoadedAudio()
+    ) {
+      playerRef.current.resume();
+      return;
+    }
+
+    loadAndPlayTrack(activeTrack);
+  };
+
+  const handleSeek = (time: number) => {
+    if (audioSource === 'speech') return;
+    playerRef.current?.seek(time);
+  };
+
+  const handleJumpSeconds = (delta: number) => {
+    if (audioSource === 'speech' || !playerRef.current) return;
+    const maxD = duration > 0 ? duration : activeTrack.durationSec;
+    const next = Math.max(0, Math.min(maxD, playerRef.current.getCurrentTime() + delta));
+    playerRef.current.seek(next);
+  };
+
+  const handleCycleRepeat = () => {
+    setRepeatMode((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'));
+  };
+
+  const handleCycleSleep = () => {
+    const nextIdx = (sleepOptionIdx + 1) % SLEEP_OPTIONS.length;
+    setSleepOptionIdx(nextIdx);
+    const mins = SLEEP_OPTIONS[nextIdx];
+    setSleepEndTimestamp(mins ? Date.now() + mins * 60000 : null);
+    setSleepMinutesLeft(mins);
+  };
+
+  const handleToggleBookmark = (trackId: string = activeTrack.id) => {
+    setBookmarkedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(trackId)) next.delete(trackId);
+      else next.add(trackId);
+      return next;
+    });
+  };
+
+  const handleDownloadSingle = async (track: RamayanTrack) => {
+    if (downloadingTrackIds.has(track.id)) return;
+    if (!navigator.onLine) {
+      setErrorMessage('You are offline. Reconnect briefly to download new tracks for offline listening.');
+      return;
+    }
+    setDownloadingTrackIds((prev) => new Set(prev).add(track.id));
+    setErrorMessage(null);
+    try {
+      const blob = await fetchTrackWav(track, selectedVoice);
+      await saveAudioOffline(track.id, selectedVoice, blob);
+      await refreshOfflineMeta();
+    } catch (err: unknown) {
+      setErrorMessage(
+        err instanceof Error ? err.message : `Could not save track ${track.code} offline.`
+      );
+    } finally {
+      setDownloadingTrackIds((prev) => {
+        const next = new Set(prev);
+        next.delete(track.id);
+        return next;
+      });
+    }
+  };
+
+  const handleRemoveOffline = async (trackId: string) => {
+    await deleteOfflineAudio(makeCacheKey(trackId, selectedVoice));
+    await refreshOfflineMeta();
+  };
+
+  const handleExportWav = async (track: RamayanTrack) => {
+    const blob = await getOfflineAudioBlob(track.id, selectedVoice);
+    if (!blob) return;
+    const ext = blob.type.includes('mpeg') || blob.type.includes('mp3') ? 'mp3' : 'wav';
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Sanatan-Vani-${track.code}-${track.titleEnglish.replace(/\s+/g, '-')}.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleDownloadFreeTracks = async (subset: RamayanTrack[], label: string) => {
+    const unsaved = subset.filter((t) => !offlineTrackIdsForVoice.has(t.id));
+    if (unsaved.length === 0) return;
+
+    batchCancelRef.current = false;
+    setBatchState({
+      active: true,
+      label,
+      completed: 0,
+      total: unsaved.length,
+      errors: 0,
+    });
+    setErrorMessage(null);
+
+    let completed = 0;
+    let errors = 0;
+    for (const track of unsaved) {
+      if (batchCancelRef.current) break;
+      setDownloadingTrackIds((prev) => new Set(prev).add(track.id));
+      try {
+        // Use server-cached Studio WAV when available (zero quota cost!), else Free Hindi MP3
+        const isCachedOnServer = serverCachedKeys.has(makeCacheKey(track.id, selectedVoice));
+        const blob = isCachedOnServer
+          ? await fetchTrackWav(track, selectedVoice)
+          : await fetchFreeHindiMp3(track);
+        await saveAudioOffline(track.id, selectedVoice, blob);
+        completed += 1;
+        await refreshOfflineMeta();
+      } catch {
+        errors += 1;
+      } finally {
+        setDownloadingTrackIds((prev) => {
+          const next = new Set(prev);
+          next.delete(track.id);
+          return next;
+        });
+      }
+      setBatchState({
+        active: true,
+        label,
+        completed,
+        total: unsaved.length,
+        errors,
+      });
+    }
+    setBatchState(null);
+    if (completed > 0) {
+      setErrorMessage(
+        `Saved ${completed} track${completed === 1 ? '' : 's'} offline using cached studio recordings and free Hindi audio${errors > 0 ? ` (${errors} failed)` : ''}.`
+      );
+    }
+  };
+
+  const handleBatchDownload = async (subset: RamayanTrack[], label: string) => {
+    const unsaved = subset.filter((t) => !offlineTrackIdsForVoice.has(t.id));
+    if (unsaved.length === 0) return;
+
+    // Sort server-cached tracks first so they save cleanly with zero quota cost
+    const pending = [...unsaved].sort((a, b) => {
+      const aCached = serverCachedKeys.has(makeCacheKey(a.id, selectedVoice)) ? 0 : 1;
+      const bCached = serverCachedKeys.has(makeCacheKey(b.id, selectedVoice)) ? 0 : 1;
+      return aCached - bCached;
+    });
+
+    batchCancelRef.current = false;
+    setBatchState({
+      active: true,
+      label,
+      completed: 0,
+      total: pending.length,
+      errors: 0,
+    });
+
+    let completed = 0;
+    let errors = 0;
+    let stoppedByRateLimit = false;
+    for (const track of pending) {
+      if (batchCancelRef.current) break;
+      const isCachedOnServer = serverCachedKeys.has(makeCacheKey(track.id, selectedVoice));
+      if (!isCachedOnServer && serverCooldownSec > 0) {
+        setErrorMessage(
+          `Saved ${completed} cached studio track${completed === 1 ? '' : 's'} offline. Remaining tracks are waiting for the studio daily quota reset (use Device Voice anytime).`
+        );
+        break;
+      }
+
+      setDownloadingTrackIds((prev) => new Set(prev).add(track.id));
+      try {
+        const blob = await fetchTrackWav(track, selectedVoice);
+        await saveAudioOffline(track.id, selectedVoice, blob);
+        completed += 1;
+        await refreshOfflineMeta();
+      } catch (err: unknown) {
+        errors += 1;
+        const typedErr = err as Error & { status?: number; code?: string };
+        if (typedErr?.status === 429 || typedErr?.code === 'RATE_LIMIT') {
+          setErrorMessage(
+            typedErr.message ||
+              'Studio audio daily quota reached. Saved tracks and Device Voice still work offline.'
+          );
+          stoppedByRateLimit = true;
+        }
+      } finally {
+        setDownloadingTrackIds((prev) => {
+          const next = new Set(prev);
+          next.delete(track.id);
+          return next;
+        });
+      }
+      setBatchState({
+        active: true,
+        label,
+        completed,
+        total: pending.length,
+        errors,
+      });
+      if (stoppedByRateLimit) break;
+    }
+    setBatchState(null);
+  };
+
+  const handleCancelBatch = () => {
+    batchCancelRef.current = true;
+  };
+
+  const handleClearCache = async () => {
+    await clearAllOfflineAudio();
+    await refreshOfflineMeta();
+  };
+
+  const handleImportAudioFiles = async (files: FileList) => {
+    let imported = 0;
+    let skipped = 0;
+    const fileArray = Array.from(files);
+
+    for (const file of fileArray) {
+      // Match leading track number (e.g., "01.mp3", "12-shabari.wav", "23 chalisa.m4a")
+      const numMatch = file.name.match(/^(\d{1,2})\b/);
+      let targetTrack: RamayanTrack | undefined;
+      if (numMatch) {
+        const num = parseInt(numMatch[1], 10);
+        targetTrack = RAMAYAN_TRACKS.find((t) => t.number === num);
+      } else if (fileArray.length === 1) {
+        // Single file without a number maps directly to the currently selected track
+        targetTrack = activeTrack;
+      }
+
+      if (!targetTrack) {
+        skipped += 1;
+        continue;
+      }
+      try {
+        await saveAudioOffline(targetTrack.id, selectedVoice, file);
+        imported += 1;
+      } catch {
+        skipped += 1;
+      }
+    }
+
+    await refreshOfflineMeta();
+    if (imported > 0) {
+      setErrorMessage(
+        `Imported ${imported} audio file${imported === 1 ? '' : 's'} into offline storage${skipped > 0 ? ` (${skipped} unmatched filename${skipped === 1 ? '' : 's'} skipped)` : ''}.`
+      );
+    } else {
+      setErrorMessage(
+        'Could not match filenames. Start each filename with the track number (e.g. 12.mp3 or 23-chalisa.wav), or select one file at a time.'
+      );
+    }
+  };
+
+  const handleVoiceChange = (nextVoice: ReciterVoiceId) => {
+    setSelectedVoice(nextVoice);
+    stopAllPlayback();
+    setAudioSource(null);
+  };
+
+  const handleSelectTrackFromList = (track: RamayanTrack) => {
+    playerRef.current?.unlock();
+    if (track.id === activeTrack.id && isPlaying) {
+      handleTogglePlay();
+      return;
+    }
+    const idx = RAMAYAN_TRACKS.findIndex((t) => t.id === track.id);
+    if (idx !== -1) {
+      setIsPoweredOn(true);
+      goToIndex(idx, true);
+      if (window.innerWidth < 1024) {
+        setMobileTab('device');
+      } else {
+        setDesktopTab('lyrics');
+      }
+    }
+  };
+
+  const handleKeypadJump = (trackNumber: number) => {
+    const idx = trackNumber - 1;
+    if (idx >= 0 && idx < RAMAYAN_TRACKS.length) {
+      goToIndex(idx, true);
+    }
+  };
+
+  const deviceProps = {
+    track: activeTrack,
+    isPoweredOn,
+    isPlaying,
+    isLoadingAudio,
+    audioSource,
+    errorMessage,
+    currentTime,
+    duration,
+    volume,
+    playbackRate,
+    repeatMode,
+    sleepMinutesLeft,
+    tanpuraOn,
+    isSavedOffline: offlineTrackIdsForVoice.has(activeTrack.id),
+    isDownloading: downloadingTrackIds.has(activeTrack.id),
+    isBookmarked: bookmarkedIds.has(activeTrack.id),
+    totalTracks: RAMAYAN_TRACKS.length,
+    onTogglePower: handleTogglePower,
+    onTogglePlay: handleTogglePlay,
+    onPrev: () => goToIndex(activeIndex - 1, true),
+    onNext: () => goToIndex(activeIndex + 1, true),
+    onSeek: handleSeek,
+    onJumpSeconds: handleJumpSeconds,
+    onVolumeChange: setVolume,
+    onSpeedChange: setPlaybackRate,
+    onCycleRepeat: handleCycleRepeat,
+    onCycleSleep: handleCycleSleep,
+    onToggleTanpura: () => {
+      playerRef.current?.unlock();
+      setTanpuraOn((v) => !v);
+    },
+    onRingBell: () => {
+      playerRef.current?.unlock();
+      devotionalAudio.playTempleBell(0.18 * Math.max(0.25, volume));
+    },
+    onToggleBookmark: () => handleToggleBookmark(activeTrack.id),
+    onSaveOffline: () => handleDownloadSingle(activeTrack),
+    onKeypadJump: handleKeypadJump,
+    onKeyClickSound: () => devotionalAudio.playKeyClick(),
+    onUseBrowserSpeech: () => playWithBrowserSpeech(activeTrack),
+  };
+
+  return (
+    <div className="min-h-dvh flex flex-col">
+      {/* Top Bar Contract: Single row, 3 balanced zones */}
+      <header className="sticky top-0 z-30 h-[56px] bg-[#180E08]/92 backdrop-blur-md border-b border-[#3D2518]">
+        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
+          <a
+            href="#top"
+            onClick={(e) => {
+              e.preventDefault();
+              setMobileTab('device');
+              setDesktopTab('lyrics');
+            }}
+            className="font-display text-lg sm:text-xl font-semibold tracking-wide text-[#F5ECDE] whitespace-nowrap shrink-0"
+          >
+            Sanatan Vani
+          </a>
+
+          <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-[#C4AE94]">
+            <button
+              type="button"
+              onClick={() => setDesktopTab('lyrics')}
+              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                desktopTab === 'lyrics'
+                  ? 'border-[#D9822B] text-[#FFF3DC]'
+                  : 'border-transparent hover:text-[#F5ECDE]'
+              }`}
+            >
+              Lyrics
+            </button>
+            <button
+              type="button"
+              onClick={() => setDesktopTab('index')}
+              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                desktopTab === 'index'
+                  ? 'border-[#D9822B] text-[#FFF3DC]'
+                  : 'border-transparent hover:text-[#F5ECDE]'
+              }`}
+            >
+              Track Index
+            </button>
+            <button
+              type="button"
+              onClick={() => setDesktopTab('offline')}
+              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                desktopTab === 'offline'
+                  ? 'border-[#D9822B] text-[#FFF3DC]'
+                  : 'border-transparent hover:text-[#F5ECDE]'
+              }`}
+            >
+              Offline Vault
+            </button>
+          </nav>
+
+          <div className="flex items-center shrink-0">
+            <PWAInstallButton compact />
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main id="top" className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-24 lg:py-8">
+        {/* Offline status notice when connectivity drops */}
+        {!isOnline && (
+          <div className="mb-5 rounded-xl border border-[#8C5A2B] bg-[#311B0F] px-4 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm text-[#F4D9A8]">
+            <WifiOff className="w-4 h-4 shrink-0 text-[#F6B455]" />
+            <span>
+              Offline mode active — playing saved recordings from your device vault ({offlineTrackIdsForVoice.size} of {RAMAYAN_TRACKS.length} cached).
+            </span>
+          </div>
+        )}
+
+        {/* Desktop 2-Column Console Layout */}
+        <div className="hidden lg:grid lg:grid-cols-12 lg:gap-8 items-start">
+          <div className="lg:col-span-5 sticky top-20">
+            <BoltiDevice {...deviceProps} />
+          </div>
+
+          <div className="lg:col-span-7 min-w-0">
+            {desktopTab === 'lyrics' && (
+              <LyricsPanel
+                track={activeTrack}
+                isPlaying={isPlaying}
+                isSavedOffline={offlineTrackIdsForVoice.has(activeTrack.id)}
+                savedSizeBytes={activeOfflineMeta?.sizeBytes ?? 0}
+                isDownloading={downloadingTrackIds.has(activeTrack.id)}
+                isBookmarked={bookmarkedIds.has(activeTrack.id)}
+                errorMessage={errorMessage}
+                onPlayTrack={handleTogglePlay}
+                onSaveOffline={() => handleDownloadSingle(activeTrack)}
+                onRemoveOffline={() => handleRemoveOffline(activeTrack.id)}
+                onExportWav={() => handleExportWav(activeTrack)}
+                onToggleBookmark={() => handleToggleBookmark(activeTrack.id)}
+                onUseBrowserSpeech={() => playWithBrowserSpeech(activeTrack)}
+              />
+            )}
+
+            {desktopTab === 'index' && (
+              <LibraryPanel
+                tracks={RAMAYAN_TRACKS}
+                activeTrackId={activeTrack.id}
+                isPlaying={isPlaying}
+                offlineTrackIds={offlineTrackIdsForVoice}
+                serverCachedIds={serverCachedIdsForVoice}
+                serverCooldownSec={serverCooldownSec}
+                downloadingTrackIds={downloadingTrackIds}
+                bookmarkedIds={bookmarkedIds}
+                onSelectTrack={handleSelectTrackFromList}
+                onDownloadTrack={handleDownloadSingle}
+              />
+            )}
+
+            {desktopTab === 'offline' && (
+              <OfflineVaultPanel
+                tracks={RAMAYAN_TRACKS}
+                offlineMetaList={offlineMetaList}
+                selectedVoice={selectedVoice}
+                isOnline={isOnline}
+                batchState={batchState}
+                errorMessage={errorMessage}
+                serverCachedIds={serverCachedIdsForVoice}
+                serverCooldownSec={serverCooldownSec}
+                onVoiceChange={handleVoiceChange}
+                onDownloadTracks={handleBatchDownload}
+                onCancelBatch={handleCancelBatch}
+                onClearCache={handleClearCache}
+                onRefreshQuota={refreshServerCacheStatus}
+                onImportAudioFiles={handleImportAudioFiles}
+                onDownloadFreeTracks={handleDownloadFreeTracks}
+              />
+            )}
+          </div>
+        </div>
+
+        {/* Mobile Android-Style Single-Column Touch Layout */}
+        <div className="lg:hidden">
+          {mobileTab === 'device' && (
+            <div className="max-w-md mx-auto">
+              <BoltiDevice {...deviceProps} />
+            </div>
+          )}
+
+          {mobileTab === 'lyrics' && (
+            <LyricsPanel
+              track={activeTrack}
+              isPlaying={isPlaying}
+              isSavedOffline={offlineTrackIdsForVoice.has(activeTrack.id)}
+              savedSizeBytes={activeOfflineMeta?.sizeBytes ?? 0}
+              isDownloading={downloadingTrackIds.has(activeTrack.id)}
+              isBookmarked={bookmarkedIds.has(activeTrack.id)}
+              errorMessage={errorMessage}
+              onPlayTrack={handleTogglePlay}
+              onSaveOffline={() => handleDownloadSingle(activeTrack)}
+              onRemoveOffline={() => handleRemoveOffline(activeTrack.id)}
+              onExportWav={() => handleExportWav(activeTrack)}
+              onToggleBookmark={() => handleToggleBookmark(activeTrack.id)}
+              onUseBrowserSpeech={() => playWithBrowserSpeech(activeTrack)}
+            />
+          )}
+
+          {mobileTab === 'index' && (
+            <LibraryPanel
+              tracks={RAMAYAN_TRACKS}
+              activeTrackId={activeTrack.id}
+              isPlaying={isPlaying}
+              offlineTrackIds={offlineTrackIdsForVoice}
+              serverCachedIds={serverCachedIdsForVoice}
+              serverCooldownSec={serverCooldownSec}
+              downloadingTrackIds={downloadingTrackIds}
+              bookmarkedIds={bookmarkedIds}
+              onSelectTrack={handleSelectTrackFromList}
+              onDownloadTrack={handleDownloadSingle}
+            />
+          )}
+
+          {mobileTab === 'offline' && (
+            <OfflineVaultPanel
+              tracks={RAMAYAN_TRACKS}
+              offlineMetaList={offlineMetaList}
+              selectedVoice={selectedVoice}
+              isOnline={isOnline}
+              batchState={batchState}
+              errorMessage={errorMessage}
+              serverCachedIds={serverCachedIdsForVoice}
+              serverCooldownSec={serverCooldownSec}
+              onVoiceChange={handleVoiceChange}
+              onDownloadTracks={handleBatchDownload}
+              onCancelBatch={handleCancelBatch}
+              onClearCache={handleClearCache}
+              onRefreshQuota={refreshServerCacheStatus}
+              onImportAudioFiles={handleImportAudioFiles}
+              onDownloadFreeTracks={handleDownloadFreeTracks}
+            />
+          )}
+        </div>
+        {/* Clean App & Developer Footer */}
+        <footer className="mt-10 pt-5 border-t border-[#342015] text-center text-xs text-[#A88F74]">
+          <span className="font-display text-[#E5C178] tracking-wide">Sanatan Vani</span>
+          <span className="mx-2" aria-hidden="true">·</span>
+          <span>Developed by <span className="text-[#F1DFC2] font-medium">Ricky Khatri</span></span>
+        </footer>
+      </main>
+
+      {/* Mobile Fixed Thumb-Zone Bottom Tab Bar (60px height, keeps sticky total < 15%) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[60px] bg-[#1A0E08]/95 backdrop-blur-md border-t border-[#422819] grid grid-cols-4 items-center"
+      >
+        {(
+          [
+            { id: 'device', label: 'Device', icon: Disc3 },
+            { id: 'lyrics', label: 'Lyrics', icon: BookOpen },
+            { id: 'index', label: 'Index', icon: ListMusic },
+            { id: 'offline', label: 'Offline', icon: HardDrive },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = mobileTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setMobileTab(tab.id)}
+              className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+                active ? 'text-[#F2D28B]' : 'text-[#A89074]'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span className="text-[11px] font-medium leading-none">{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}

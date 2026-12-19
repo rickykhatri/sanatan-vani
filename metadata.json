@@ -1,0 +1,6 @@
+{
+  "name": "Bolti Ramayan",
+  "description": "Portable devotional audio player clone of the Bolti Ramayan device featuring authentic Shri Ramcharitmanas recitation, numeric track keypad, synchronized Devanagari lyrics, and offline PWA playback.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
