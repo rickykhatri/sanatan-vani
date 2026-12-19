@@ -123,6 +123,7 @@ export function pickRagaForTrack(trackId: string, verseType: string): BhajanRaga
     trackId === 'bhajan-62' ||
     trackId === 'bhajan-63' ||
     trackId === 'bhajan-64' ||
+    trackId === 'bhajan-68' ||
     trackId === 'bhagwat-29'
   ) {
     return 'desh';
@@ -131,12 +132,13 @@ export function pickRagaForTrack(trackId: string, verseType: string): BhajanRaga
     trackId === 'bhajan-60' ||
     trackId === 'bhajan-61' ||
     trackId === 'bhajan-65' ||
+    trackId === 'bhajan-67' ||
     trackId === 'stuti-23-full' ||
     trackId === 'shiv-57'
   ) {
     return 'bhairavi';
   }
-  if (verseType === 'Aarti' || trackId === 'bhajan-59') {
+  if (verseType === 'Aarti' || trackId === 'bhajan-59' || trackId === 'bhajan-69') {
     return 'yaman';
   }
   return 'yaman';

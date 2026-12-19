@@ -479,6 +479,158 @@ async function startServer() {
     }
   });
 
+  // Live YouTube autocomplete & video search (no API key required)
+  const ytSearchCache = new Map<string, { ts: number; results: Array<{
+    videoId: string;
+    title: string;
+    channel: string;
+    duration: string;
+    viewCount: string;
+    thumbnailUrl: string;
+  }> }>();
+  const YT_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+  app.get('/api/youtube/suggest', async (req, res) => {
+    try {
+      const rawQ = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (!rawQ || rawQ.length > 120) {
+        res.json({ suggestions: [] });
+        return;
+      }
+      const url =
+        'https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=' +
+        encodeURIComponent(rawQ);
+      const upstream = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!upstream.ok) {
+        res.json({ suggestions: [] });
+        return;
+      }
+      const data = (await upstream.json()) as unknown;
+      const list = Array.isArray(data) && Array.isArray(data[1]) ? data[1] : [];
+      const suggestions = list
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .slice(0, 8);
+      res.json({ suggestions });
+    } catch {
+      res.json({ suggestions: [] });
+    }
+  });
+
+  app.get('/api/youtube/search', async (req, res) => {
+    try {
+      const rawQ = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (!rawQ || rawQ.length > 120) {
+        res.status(400).json({ error: 'Please enter a valid search query.' });
+        return;
+      }
+
+      const cacheKey = rawQ.toLowerCase();
+      const cached = ytSearchCache.get(cacheKey);
+      if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
+        res.json({ results: cached.results });
+        return;
+      }
+
+      const searchUrl =
+        'https://www.youtube.com/results?search_query=' + encodeURIComponent(rawQ);
+      const upstream = await fetch(searchUrl, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          'Accept-Language': 'en-US,en;q=0.9,hi;q=0.8',
+        },
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!upstream.ok) {
+        throw new Error(`YouTube search returned HTTP ${upstream.status}`);
+      }
+      const html = await upstream.text();
+      const match = html.match(/var ytInitialData = (\{.+?\});<\/script>/);
+      if (!match) {
+        throw new Error('Could not parse YouTube search results.');
+      }
+      const data = JSON.parse(match[1]) as {
+        contents?: {
+          twoColumnSearchResultsRenderer?: {
+            primaryContents?: {
+              sectionListRenderer?: {
+                contents?: Array<{
+                  itemSectionRenderer?: {
+                    contents?: Array<{
+                      videoRenderer?: {
+                        videoId?: string;
+                        title?: { runs?: Array<{ text?: string }>; simpleText?: string };
+                        ownerText?: { runs?: Array<{ text?: string }> };
+                        longBylineText?: { runs?: Array<{ text?: string }> };
+                        lengthText?: { simpleText?: string };
+                        shortViewCountText?: { simpleText?: string };
+                      };
+                    }>;
+                  };
+                }>;
+              };
+            };
+          };
+        };
+      };
+
+      const sections =
+        data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
+          ?.contents ?? [];
+      const rawItems = sections.flatMap((s) => s?.itemSectionRenderer?.contents ?? []);
+      const seen = new Set<string>();
+      const results: Array<{
+        videoId: string;
+        title: string;
+        channel: string;
+        duration: string;
+        viewCount: string;
+        thumbnailUrl: string;
+      }> = [];
+
+      for (const entry of rawItems) {
+        const v = entry?.videoRenderer;
+        const videoId = typeof v?.videoId === 'string' ? v.videoId : '';
+        if (!videoId || !YT_VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
+        const title =
+          v?.title?.runs?.map((r) => r.text ?? '').join('').trim() ||
+          v?.title?.simpleText?.trim() ||
+          '';
+        if (!title) continue;
+        const channel =
+          v?.ownerText?.runs?.[0]?.text?.trim() ||
+          v?.longBylineText?.runs?.[0]?.text?.trim() ||
+          'YouTube';
+        const duration = v?.lengthText?.simpleText?.trim() || 'Live';
+        const viewCount = v?.shortViewCountText?.simpleText?.trim() || '';
+        seen.add(videoId);
+        results.push({
+          videoId,
+          title,
+          channel,
+          duration,
+          viewCount,
+          thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+        });
+        if (results.length >= 12) break;
+      }
+
+      if (ytSearchCache.size >= 60) {
+        const oldestKey = ytSearchCache.keys().next().value;
+        if (oldestKey) ytSearchCache.delete(oldestKey);
+      }
+      ytSearchCache.set(cacheKey, { ts: Date.now(), results });
+      res.json({ results });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to search YouTube right now.';
+      console.warn(`[YouTube Search] Failed: ${msg}`);
+      res.status(502).json({ error: msg });
+    }
+  });
+
   if (!IS_PROD) {
     process.env.DISABLE_HMR = 'true';
     // Prevent @vite/client from opening a failing HMR WebSocket to port 24678

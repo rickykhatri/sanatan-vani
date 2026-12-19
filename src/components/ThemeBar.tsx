@@ -1,5 +1,5 @@
 import React from 'react';
-import { Palette } from 'lucide-react';
+import { Keyboard } from 'lucide-react';
 import {
   RESOLVED_THEME_LABELS,
   ResolvedThemeId,
@@ -12,6 +12,7 @@ interface ThemeBarProps {
   resolvedTheme: ResolvedThemeId;
   activeGranthName: string;
   onSelectTheme: (choice: ThemeChoiceId) => void;
+  onOpenShortcuts?: () => void;
 }
 
 export const ThemeBar: React.FC<ThemeBarProps> = ({
@@ -19,57 +20,71 @@ export const ThemeBar: React.FC<ThemeBarProps> = ({
   resolvedTheme,
   activeGranthName,
   onSelectTheme,
+  onOpenShortcuts,
 }) => {
   return (
-    <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-      <div
-        role="radiogroup"
-        aria-label="App theme"
-        className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0"
-      >
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--sv-text-muted)] mr-1 shrink-0">
-          <Palette className="w-3.5 h-3.5 text-[var(--sv-gold)]" />
-          <span>Theme</span>
-        </span>
-
-        {THEME_CHOICES.map((theme) => {
-          const active = themeChoice === theme.id;
-          return (
-            <button
-              key={theme.id}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              title={theme.description}
-              onClick={() => onSelectTheme(theme.id)}
-              className={`min-h-[38px] px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-2 transition-all cursor-pointer active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sv-accent)] border ${
-                active
-                  ? 'bg-[var(--sv-surface-alt)] border-[var(--sv-border-strong)] text-[var(--sv-text-strong)] font-semibold'
-                  : 'bg-[var(--sv-surface)] border-[var(--sv-border-subtle)] text-[var(--sv-text-muted)] hover:bg-[var(--sv-surface-hover)] hover:text-[var(--sv-text)]'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className="w-3.5 h-3.5 rounded-full border border-black/20 shrink-0"
-                style={{
-                  background: `linear-gradient(135deg, ${theme.swatchPrimary} 50%, ${theme.swatchAccent} 50%)`,
-                }}
-              />
-              <span>{theme.label}</span>
-            </button>
-          );
-        })}
+    <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex items-center gap-2 overflow-x-auto pb-0.5 sm:pb-0">
+        <div
+          role="radiogroup"
+          aria-label="App theme"
+          className="inline-flex items-center gap-0.5 p-1 rounded-xl bg-[var(--sv-surface-inset)] border border-[var(--sv-border-subtle)]"
+        >
+          {THEME_CHOICES.map((theme) => {
+            const active = themeChoice === theme.id;
+            return (
+              <button
+                key={theme.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                title={theme.description}
+                onClick={() => onSelectTheme(theme.id)}
+                className={`min-h-[34px] px-2.5 sm:px-3.5 rounded-lg text-xs whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
+                  active
+                    ? 'bg-[var(--sv-surface)] text-[var(--sv-text-strong)] font-semibold shadow-sm'
+                    : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text)] font-medium'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 transition-transform ${
+                    active ? 'scale-110 ring-1 ring-white/25' : 'opacity-80'
+                  }`}
+                  style={{
+                    background: `linear-gradient(135deg, ${theme.swatchPrimary} 45%, ${theme.swatchAccent} 55%)`,
+                  }}
+                />
+                <span>{theme.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="text-xs text-[var(--sv-text-subtle)] whitespace-nowrap shrink-0 pl-0.5 sm:pl-0">
-        <span className="text-[var(--sv-text-muted)] font-medium">
-          {RESOLVED_THEME_LABELS[resolvedTheme]}
+      <div className="flex items-center justify-between sm:justify-end gap-4 text-xs text-[var(--sv-text-subtle)] whitespace-nowrap shrink-0">
+        <span>
+          <span className="text-[var(--sv-text-muted)] font-medium">
+            {RESOLVED_THEME_LABELS[resolvedTheme]}
+          </span>
+          {themeChoice === 'auto' && (
+            <>
+              <span className="mx-1.5 opacity-60" aria-hidden="true">·</span>
+              <span>Synced to {activeGranthName}</span>
+            </>
+          )}
         </span>
-        {themeChoice === 'auto' && (
-          <>
-            <span className="mx-1.5" aria-hidden="true">·</span>
-            <span>Synced to {activeGranthName}</span>
-          </>
+
+        {onOpenShortcuts && (
+          <button
+            type="button"
+            onClick={onOpenShortcuts}
+            title="Keyboard shortcuts (?)"
+            className="hidden lg:inline-flex items-center gap-1.5 min-h-[32px] px-2 rounded-lg text-xs text-[var(--sv-text-muted)] hover:text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)]/60 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <Keyboard className="w-3.5 h-3.5" />
+            <span>Shortcuts</span>
+          </button>
         )}
       </div>
     </div>

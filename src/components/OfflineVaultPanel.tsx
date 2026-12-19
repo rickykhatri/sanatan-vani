@@ -6,6 +6,7 @@ import {
   HardDrive,
   Loader2,
   Mic,
+  Pause,
   RefreshCw,
   Trash2,
   Upload,
@@ -16,6 +17,16 @@ import {
 import { formatBytes, getGranthById, GRANTHS, KANDAS, RECITER_VOICES } from '../data/ramayanCatalog';
 import { OfflineTrackMeta, RamayanTrack, ReciterVoiceId } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
+
+export interface AutoSyncStatus {
+  active: boolean;
+  completed: number;
+  total: number;
+  skipped: number;
+  currentTrackCode: string | null;
+  currentTrackTitle: string | null;
+  phase: 'idle' | 'syncing' | 'paused' | 'complete' | 'offline';
+}
 
 interface OfflineVaultPanelProps {
   tracks: RamayanTrack[];
@@ -32,6 +43,8 @@ interface OfflineVaultPanelProps {
   errorMessage?: string | null;
   serverCachedIds?: Set<string>;
   serverCooldownSec?: number;
+  autoSyncEnabled?: boolean;
+  autoSyncStatus?: AutoSyncStatus;
   onVoiceChange: (voice: ReciterVoiceId) => void;
   onDownloadTracks: (subset: RamayanTrack[], label: string) => void;
   onCancelBatch: () => void;
@@ -39,6 +52,9 @@ interface OfflineVaultPanelProps {
   onRefreshQuota?: () => void;
   onImportAudioFiles?: (files: FileList) => void;
   onDownloadFreeTracks?: (subset: RamayanTrack[], label: string) => void;
+  onToggleAutoSync?: (enabled: boolean) => void;
+  onSyncNow?: () => void;
+  onPauseAutoSync?: () => void;
 }
 
 function formatCountdown(totalSec: number): string {
@@ -60,6 +76,8 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
   errorMessage,
   serverCachedIds,
   serverCooldownSec = 0,
+  autoSyncEnabled = true,
+  autoSyncStatus,
   onVoiceChange,
   onDownloadTracks,
   onCancelBatch,
@@ -67,6 +85,9 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
   onRefreshQuota,
   onImportAudioFiles,
   onDownloadFreeTracks,
+  onToggleAutoSync,
+  onSyncNow,
+  onPauseAutoSync,
 }) => {
   const [confirmClear, setConfirmClear] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -83,30 +104,61 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
   const pct = tracks.length > 0 ? Math.round((voiceSavedIds.size / tracks.length) * 100) : 0;
 
   return (
-    <div className="space-y-6">
+    <div className="sv-fade-up space-y-6">
       {/* Storage & Offline Readiness Overview */}
-      <div className="rounded-2xl border border-[var(--sv-border)] bg-[var(--sv-surface)] p-5 sm:p-6 transition-colors duration-300">
+      <div className="sv-panel rounded-[22px] p-6 sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 text-xs text-[var(--sv-gold)]">
-              {isOnline ? (
-                <>
-                  <Wifi className="w-3.5 h-3.5" />
-                  <span>Connected — ready to save audio offline</span>
-                </>
-              ) : (
-                <>
-                  <WifiOff className="w-3.5 h-3.5 text-[var(--sv-accent)]" />
-                  <span className="text-[var(--sv-accent)]">Offline mode — playing saved device vault</span>
-                </>
-              )}
+          <div className="flex items-start gap-4 min-w-0">
+            {/* Circular SVG Offline Readiness Gauge */}
+            <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
+              <svg viewBox="0 0 64 64" className="w-full h-full -rotate-90" aria-hidden="true">
+                <circle
+                  cx="32"
+                  cy="32"
+                  r="27"
+                  fill="none"
+                  stroke="var(--sv-surface-inset)"
+                  strokeWidth="4"
+                />
+                <circle
+                  cx="32"
+                  cy="32"
+                  r="27"
+                  fill="none"
+                  stroke="var(--sv-accent)"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  strokeDasharray={2 * Math.PI * 27}
+                  strokeDashoffset={2 * Math.PI * 27 * (1 - pct / 100)}
+                  className="sv-progress-ring"
+                />
+              </svg>
+              <span className="absolute font-mono text-xs font-semibold text-[var(--sv-text-strong)] tabular-nums">
+                {pct}%
+              </span>
             </div>
-            <h3 className="mt-2 font-display text-xl font-semibold text-[var(--sv-text-strong)]">
-              Offline Audio Vault
-            </h3>
-            <p className="mt-1 text-sm text-[var(--sv-text-muted)]">
-              Saved audio stays directly inside your phone or browser storage for instant playback with zero internet.
-            </p>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-xs text-[var(--sv-gold)]">
+                {isOnline ? (
+                  <>
+                    <Wifi className="w-3.5 h-3.5 shrink-0" />
+                    <span>Connected — ready to save audio offline</span>
+                  </>
+                ) : (
+                  <>
+                    <WifiOff className="w-3.5 h-3.5 shrink-0 text-[var(--sv-accent)]" />
+                    <span className="text-[var(--sv-accent)]">Offline mode — playing saved device vault</span>
+                  </>
+                )}
+              </div>
+              <h3 className="mt-1.5 font-display text-xl font-semibold text-[var(--sv-text-strong)]">
+                Offline Audio Vault
+              </h3>
+              <p className="mt-1 text-sm text-[var(--sv-text-muted)]">
+                Saved audio stays directly inside your phone or browser storage for instant playback with zero internet.
+              </p>
+            </div>
           </div>
           <PWAInstallButton />
         </div>
@@ -126,23 +178,102 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
             </div>
           </div>
           <div>
-            <div className="text-xs text-[var(--sv-text-subtle)]">Offline ready</div>
+            <div className="text-xs text-[var(--sv-text-subtle)]">Remaining</div>
             <div className="mt-1 font-mono text-2xl font-semibold text-[var(--sv-success)] tabular-nums">
-              {pct}%
+              {tracks.length - voiceSavedIds.size}
             </div>
           </div>
         </div>
 
-        {/* Progress bar */}
-        <div className="mt-4 h-2 rounded-full bg-[var(--sv-surface-inset)] overflow-hidden">
-          <div
-            className="h-full rounded-full transition-all duration-300"
-            style={{
-              width: `${pct}%`,
-              background: 'linear-gradient(90deg, var(--sv-accent), var(--sv-gold))',
-            }}
-          />
-        </div>
+        {/* Auto-Sync on Startup control row */}
+        {onToggleAutoSync && (
+          <div className="mt-4 pt-4 border-t border-[var(--sv-border-subtle)] flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 text-sm font-medium text-[var(--sv-text-strong)]">
+                {autoSyncStatus?.phase === 'syncing' ? (
+                  <Loader2 className="w-4 h-4 text-[var(--sv-accent)] animate-spin shrink-0" />
+                ) : (
+                  <RefreshCw className="w-4 h-4 text-[var(--sv-gold)] shrink-0" />
+                )}
+                <span>Auto-sync all tracks on startup</span>
+              </div>
+              <p className="mt-0.5 text-xs text-[var(--sv-text-muted)] tabular-nums">
+                {voiceSavedIds.size >= tracks.length
+                  ? `All ${tracks.length} tracks are synced offline on this device.`
+                  : !autoSyncEnabled
+                    ? 'Off — download tracks manually or re-enable to sync automatically.'
+                    : autoSyncStatus?.phase === 'syncing'
+                      ? `Syncing ${autoSyncStatus.completed}/${autoSyncStatus.total}${
+                          autoSyncStatus.currentTrackCode
+                            ? ` · Track ${autoSyncStatus.currentTrackCode}`
+                            : ''
+                        }${autoSyncStatus.skipped > 0 ? ` · ${autoSyncStatus.skipped} skipped` : ''}`
+                      : !isOnline || autoSyncStatus?.phase === 'offline'
+                        ? `Waiting for internet — will resume (${tracks.length - voiceSavedIds.size} left).`
+                        : autoSyncStatus?.phase === 'paused'
+                          ? `Paused — ${tracks.length - voiceSavedIds.size} left${
+                              autoSyncStatus.skipped > 0 ? ` (${autoSyncStatus.skipped} skipped)` : ''
+                            }.`
+                          : `Uses cached studio audio first, then free Hindi MP3s (${tracks.length - voiceSavedIds.size} left).`}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {autoSyncStatus?.phase === 'syncing' && onPauseAutoSync && (
+                <button
+                  type="button"
+                  onClick={onPauseAutoSync}
+                  className="min-h-[40px] px-3 rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-xs font-medium text-[var(--sv-text)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Pause className="w-3.5 h-3.5" />
+                  <span>Pause</span>
+                </button>
+              )}
+
+              {autoSyncStatus?.phase !== 'syncing' &&
+                voiceSavedIds.size < tracks.length &&
+                isOnline &&
+                onSyncNow && (
+                  <button
+                    type="button"
+                    disabled={Boolean(batchState?.active)}
+                    onClick={onSyncNow}
+                    className="min-h-[40px] px-3 rounded-lg border border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] text-xs font-semibold text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] disabled:opacity-45 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Sync Now</span>
+                  </button>
+                )}
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoSyncEnabled}
+                aria-label="Auto-sync all tracks on startup"
+                onClick={() => onToggleAutoSync(!autoSyncEnabled)}
+                className={`min-h-[40px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                  autoSyncEnabled
+                    ? 'border-[var(--sv-success-border)] bg-[var(--sv-success-bg)] text-[var(--sv-success)]'
+                    : 'border-[var(--sv-border)] bg-[var(--sv-surface-inset)] text-[var(--sv-text-muted)] hover:bg-[var(--sv-surface-hover)]'
+                }`}
+              >
+                <span
+                  className={`w-7 h-4 rounded-full relative transition-colors ${
+                    autoSyncEnabled ? 'bg-[var(--sv-success)]' : 'bg-[var(--sv-border-strong)]'
+                  }`}
+                  aria-hidden="true"
+                >
+                  <span
+                    className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-transform ${
+                      autoSyncEnabled ? 'translate-x-3.5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </span>
+                <span>{autoSyncEnabled ? 'On' : 'Off'}</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Active batch download progress */}
         {batchState?.active && (
@@ -330,8 +461,8 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
       </div>
 
       {/* Reciter Voice Selector */}
-      <div className="rounded-2xl border border-[var(--sv-border)] bg-[var(--sv-surface)] p-5 sm:p-6 transition-colors duration-300">
-        <div className="flex items-center gap-2 text-sm font-semibold text-[var(--sv-gold)]">
+      <div className="sv-panel rounded-[22px] p-6 sm:p-7">
+        <div className="flex items-center gap-2 font-display text-sm tracking-wide font-semibold text-[var(--sv-gold)]">
           <Mic className="w-4 h-4" />
           <span>Reciter Voice</span>
         </div>
@@ -348,10 +479,10 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
                 key={v.id}
                 type="button"
                 onClick={() => onVoiceChange(v.id)}
-                className={`sv-interactive-card text-left p-4 rounded-xl border cursor-pointer min-h-[44px] ${
+                className={`sv-interactive-card text-left p-4 rounded-2xl cursor-pointer min-h-[44px] transition-all ${
                   active
-                    ? 'border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)]'
-                    : 'border-[var(--sv-border)] bg-[var(--sv-surface-inset)] hover:bg-[var(--sv-surface-hover)]'
+                    ? 'bg-[var(--sv-surface-alt)] ring-1 ring-[var(--sv-border-strong)]'
+                    : 'bg-[var(--sv-surface-inset)] hover:bg-[var(--sv-surface-hover)]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -369,7 +500,7 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
       </div>
 
       {/* Download by Granth / Puran */}
-      <div className="rounded-2xl border border-[var(--sv-border)] bg-[var(--sv-surface)] overflow-hidden transition-colors duration-300">
+      <div className="sv-panel rounded-[22px] overflow-hidden">
         <div className="px-5 py-4 border-b border-[var(--sv-border-subtle)] flex items-center gap-2 text-sm font-semibold text-[var(--sv-gold)]">
           <HardDrive className="w-4 h-4" />
           <span>Save by Scripture / Puran</span>
@@ -382,9 +513,10 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
             const subset = tracks.filter((t) => granthKandaIds.has(t.kanda));
             const savedCount = subset.filter((t) => voiceSavedIds.has(t.id)).length;
             const complete = subset.length > 0 && savedCount === subset.length;
+            const granthPct = subset.length > 0 ? Math.round((savedCount / subset.length) * 100) : 0;
             return (
-              <div key={granth.id} className="flex items-center justify-between gap-3 px-5 py-3.5">
-                <div className="min-w-0">
+              <div key={granth.id} className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[var(--sv-surface-hover)]/40 transition-colors">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="font-hindi text-base text-[var(--sv-text-strong)] truncate">
                       {granth.nameHindi}
@@ -393,6 +525,15 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
                   </div>
                   <div className="text-xs font-mono text-[var(--sv-text-subtle)] tabular-nums">
                     {granth.categoryLabel} · {savedCount}/{subset.length} saved offline
+                  </div>
+                  <div className="mt-2 h-1 w-full max-w-[260px] rounded-full bg-[var(--sv-surface-inset)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${granthPct}%`,
+                        background: complete ? 'var(--sv-success)' : 'var(--sv-accent)',
+                      }}
+                    />
                   </div>
                 </div>
 
@@ -420,8 +561,8 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
       </div>
 
       {/* Download by Kanda / Section */}
-      <div className="rounded-2xl border border-[var(--sv-border)] bg-[var(--sv-surface)] overflow-hidden transition-colors duration-300">
-        <div className="px-5 py-4 border-b border-[var(--sv-border-subtle)] flex items-center gap-2 text-sm font-semibold text-[var(--sv-gold)]">
+      <div className="sv-panel rounded-[22px] overflow-hidden">
+        <div className="px-5 py-4 border-b border-[var(--sv-border-subtle)] flex items-center gap-2 font-display text-sm tracking-wide font-semibold text-[var(--sv-gold)]">
           <HardDrive className="w-4 h-4" />
           <span>Save by Kanda / Section</span>
         </div>
@@ -436,9 +577,10 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
             const complete = subset.length > 0 && savedInKanda === subset.length;
             const blockedByQuota = serverCooldownSec > 0 && cachedInKanda === 0;
 
+            const kandaPct = subset.length > 0 ? Math.round((savedInKanda / subset.length) * 100) : 0;
             return (
-              <div key={kanda.id} className="flex items-center justify-between gap-3 px-5 py-3.5">
-                <div className="min-w-0">
+              <div key={kanda.id} className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[var(--sv-surface-hover)]/40 transition-colors">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="font-hindi text-base text-[var(--sv-text-strong)] truncate">
                       {kanda.nameHindi}
@@ -448,6 +590,15 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
                   <div className="text-xs font-mono text-[var(--sv-text-subtle)] tabular-nums">
                     {granth.shortLabel} · {savedInKanda}/{subset.length} saved offline
                     {cachedInKanda > 0 ? ` · ${cachedInKanda} cached ready` : ''}
+                  </div>
+                  <div className="mt-2 h-1 w-full max-w-[220px] rounded-full bg-[var(--sv-surface-inset)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${kandaPct}%`,
+                        background: complete ? 'var(--sv-success)' : 'var(--sv-accent)',
+                      }}
+                    />
                   </div>
                 </div>
 

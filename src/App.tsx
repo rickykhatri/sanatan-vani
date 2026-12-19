@@ -1,11 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Disc3, HardDrive, ListMusic, WifiOff } from 'lucide-react';
+import {
+  BookOpen,
+  CheckCircle2,
+  Disc3,
+  HardDrive,
+  ListMusic,
+  Loader2,
+  Pause,
+  Play,
+  WifiOff,
+  X,
+  Youtube,
+} from 'lucide-react';
 import { BoltiDevice } from './components/BoltiDevice';
 import { LibraryPanel } from './components/LibraryPanel';
 import { LyricsPanel } from './components/LyricsPanel';
-import { OfflineVaultPanel } from './components/OfflineVaultPanel';
+import { AutoSyncStatus, OfflineVaultPanel } from './components/OfflineVaultPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ThemeBar } from './components/ThemeBar';
+import { YouTubePanel } from './components/YouTubePanel';
 import {
   getGranthById,
   getKandaById,
@@ -32,10 +45,11 @@ import {
   resolveThemeId,
   ThemeChoiceId,
 } from './lib/themes';
+import { SavedYouTubeItem } from './lib/youtube';
 import { OfflineTrackMeta, RamayanTrack, ReciterVoiceId, RepeatMode } from './types';
 
-type MobileTab = 'device' | 'lyrics' | 'index' | 'offline';
-type DesktopTab = 'lyrics' | 'index' | 'offline';
+type MobileTab = 'device' | 'lyrics' | 'index' | 'youtube' | 'offline';
+type DesktopTab = 'lyrics' | 'index' | 'youtube' | 'offline';
 
 const STORAGE_KEYS = {
   lastTrackId: 'bolti_ramayan_last_track',
@@ -47,6 +61,8 @@ const STORAGE_KEYS = {
   playbackStyle: 'sanatan_vani_style',
   musicMix: 'sanatan_vani_music_mix',
   theme: 'sanatan_vani_theme',
+  youtubeLinks: 'sanatan_vani_youtube_links',
+  autoSync: 'sanatan_vani_auto_sync',
 };
 
 const SLEEP_OPTIONS = [null, 15, 30, 60] as const;
@@ -57,6 +73,41 @@ export default function App() {
   const [isPoweredOn, setIsPoweredOn] = useState(true);
   const [mobileTab, setMobileTab] = useState<MobileTab>('device');
   const [desktopTab, setDesktopTab] = useState<DesktopTab>('lyrics');
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [youtubeItems, setYoutubeItems] = useState<SavedYouTubeItem[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.youtubeLinks);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter(
+            (item): item is SavedYouTubeItem =>
+              Boolean(item) &&
+              typeof item === 'object' &&
+              typeof item.id === 'string' &&
+              typeof item.title === 'string' &&
+              (item.kind === 'video' || item.kind === 'playlist') &&
+              typeof item.embedId === 'string' &&
+              typeof item.sourceUrl === 'string'
+          );
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  const [selectedYouTubeId, setSelectedYouTubeId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.youtubeLinks, JSON.stringify(youtubeItems));
+    } catch {
+      // ignore
+    }
+  }, [youtubeItems]);
 
   const [activeTrackId, setActiveTrackId] = useState<string>(() => {
     try {
@@ -180,6 +231,8 @@ export default function App() {
 
   // Offline IndexedDB vault state
   const [offlineMetaList, setOfflineMetaList] = useState<OfflineTrackMeta[]>([]);
+  const [offlineReady, setOfflineReady] = useState(false);
+  const [serverCheckDone, setServerCheckDone] = useState(false);
   const [serverCachedKeys, setServerCachedKeys] = useState<Set<string>>(new Set());
   const [serverCooldownSec, setServerCooldownSec] = useState<number>(0);
   const [downloadingTrackIds, setDownloadingTrackIds] = useState<Set<string>>(new Set());
@@ -191,11 +244,73 @@ export default function App() {
     errors: number;
   } | null>(null);
 
+  // Automatic startup sync state
+  const [autoSyncEnabled, setAutoSyncEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.autoSync);
+      if (saved === 'false') return false;
+      if (saved === 'true') return true;
+    } catch {
+      // ignore
+    }
+    return true;
+  });
+  const [autoSyncPausedForSession, setAutoSyncPausedForSession] = useState(false);
+  const [showSyncCompleteBanner, setShowSyncCompleteBanner] = useState(false);
+  const [autoSyncStatus, setAutoSyncStatus] = useState<AutoSyncStatus>({
+    active: false,
+    completed: 0,
+    total: RAMAYAN_TRACKS.length,
+    skipped: 0,
+    currentTrackCode: null,
+    currentTrackTitle: null,
+    phase: 'idle',
+  });
+
+  const autoSyncCancelRef = useRef(false);
+  const autoSyncRunningRef = useRef(false);
+  const offlineMetaListRef = useRef<OfflineTrackMeta[]>(offlineMetaList);
+  const serverCachedKeysRef = useRef<Set<string>>(serverCachedKeys);
+  const batchActiveRef = useRef(false);
+  const activeTrackIdRef = useRef(activeTrackId);
+  const selectedVoiceRef = useRef(selectedVoice);
+
+  useEffect(() => {
+    offlineMetaListRef.current = offlineMetaList;
+  }, [offlineMetaList]);
+
+  useEffect(() => {
+    serverCachedKeysRef.current = serverCachedKeys;
+  }, [serverCachedKeys]);
+
+  useEffect(() => {
+    batchActiveRef.current = Boolean(batchState?.active);
+  }, [batchState]);
+
+  useEffect(() => {
+    activeTrackIdRef.current = activeTrackId;
+  }, [activeTrackId]);
+
+  useEffect(() => {
+    selectedVoiceRef.current = selectedVoice;
+  }, [selectedVoice]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.autoSync, String(autoSyncEnabled));
+    } catch {
+      // ignore
+    }
+  }, [autoSyncEnabled]);
+
   const activeIndex = useMemo(
     () => Math.max(0, RAMAYAN_TRACKS.findIndex((t) => t.id === activeTrackId)),
     [activeTrackId]
   );
   const activeTrack = RAMAYAN_TRACKS[activeIndex] ?? RAMAYAN_TRACKS[0];
+  const prevTrack =
+    RAMAYAN_TRACKS[(activeIndex - 1 + RAMAYAN_TRACKS.length) % RAMAYAN_TRACKS.length];
+  const nextTrack = RAMAYAN_TRACKS[(activeIndex + 1) % RAMAYAN_TRACKS.length];
   const activeGranth = useMemo(
     () => getGranthById(getKandaById(activeTrack.kanda).granth),
     [activeTrack.kanda]
@@ -228,12 +343,20 @@ export default function App() {
 
   // Load offline catalog metadata on mount
   const refreshOfflineMeta = useCallback(async () => {
-    const list = await listOfflineTracks();
-    setOfflineMetaList(list);
+    try {
+      const list = await listOfflineTracks();
+      offlineMetaListRef.current = list;
+      setOfflineMetaList(list);
+    } finally {
+      setOfflineReady(true);
+    }
   }, []);
 
   const refreshServerCacheStatus = useCallback(async () => {
-    if (!navigator.onLine) return;
+    if (typeof navigator === 'undefined' || !navigator.onLine) {
+      setServerCheckDone(true);
+      return;
+    }
     try {
       const items = RAMAYAN_TRACKS.flatMap((track) =>
         (['Charon', 'Fenrir', 'Kore'] as ReciterVoiceId[]).map((voice) => ({
@@ -254,11 +377,15 @@ export default function App() {
         retryAfterSec?: number;
       };
       if (Array.isArray(data.cachedKeys)) {
-        setServerCachedKeys(new Set(data.cachedKeys));
+        const nextSet = new Set(data.cachedKeys);
+        serverCachedKeysRef.current = nextSet;
+        setServerCachedKeys(nextSet);
       }
       setServerCooldownSec(data.rateLimited ? Number(data.retryAfterSec || 60) : 0);
     } catch {
       // Ignore offline / transient errors
+    } finally {
+      setServerCheckDone(true);
     }
   }, []);
 
@@ -272,6 +399,223 @@ export default function App() {
       refreshServerCacheStatus();
     }
   }, [isOnline, refreshServerCacheStatus]);
+
+  // Sequential background auto-sync: prefers server-cached Studio WAVs (zero quota),
+  // fills remaining tracks with quota-free Hindi MP3s so all tracks play offline.
+  const runAutoSync = useCallback(
+    async (options?: { force?: boolean }) => {
+      if (typeof navigator === 'undefined') return;
+      if (!options?.force && !autoSyncEnabled) return;
+      if (!navigator.onLine) {
+        setAutoSyncStatus((prev) => ({ ...prev, active: false, phase: 'offline' }));
+        return;
+      }
+      if (autoSyncRunningRef.current || batchActiveRef.current) return;
+
+      const voice = selectedVoiceRef.current;
+      const getSavedSet = () => {
+        const set = new Set<string>();
+        offlineMetaListRef.current.forEach((m) => {
+          if (m.voice === voice) set.add(m.trackId);
+        });
+        return set;
+      };
+
+      const initialSaved = getSavedSet();
+      const unsaved = RAMAYAN_TRACKS.filter((t) => !initialSaved.has(t.id));
+      if (unsaved.length === 0) {
+        setAutoSyncStatus({
+          active: false,
+          completed: RAMAYAN_TRACKS.length,
+          total: RAMAYAN_TRACKS.length,
+          skipped: 0,
+          currentTrackCode: null,
+          currentTrackTitle: null,
+          phase: 'complete',
+        });
+        return;
+      }
+
+      // Prioritize active track first, then server-cached Studio WAVs, then catalog order
+      const activeId = activeTrackIdRef.current;
+      const queue = [...unsaved].sort((a, b) => {
+        if (a.id === activeId) return -1;
+        if (b.id === activeId) return 1;
+        const aCached = serverCachedKeysRef.current.has(makeCacheKey(a.id, voice)) ? 0 : 1;
+        const bCached = serverCachedKeysRef.current.has(makeCacheKey(b.id, voice)) ? 0 : 1;
+        if (aCached !== bCached) return aCached - bCached;
+        return a.number - b.number;
+      });
+
+      autoSyncRunningRef.current = true;
+      autoSyncCancelRef.current = false;
+      setShowSyncCompleteBanner(false);
+
+      let skipped = 0;
+      let downloadedThisRun = 0;
+
+      setAutoSyncStatus({
+        active: true,
+        completed: initialSaved.size,
+        total: RAMAYAN_TRACKS.length,
+        skipped: 0,
+        currentTrackCode: queue[0].code,
+        currentTrackTitle: queue[0].titleEnglish,
+        phase: 'syncing',
+      });
+
+      for (const track of queue) {
+        if (
+          autoSyncCancelRef.current ||
+          batchActiveRef.current ||
+          selectedVoiceRef.current !== voice
+        ) {
+          break;
+        }
+        if (!navigator.onLine) {
+          break;
+        }
+        if (getSavedSet().has(track.id)) {
+          continue;
+        }
+
+        setAutoSyncStatus({
+          active: true,
+          completed: getSavedSet().size,
+          total: RAMAYAN_TRACKS.length,
+          skipped,
+          currentTrackCode: track.code,
+          currentTrackTitle: track.titleEnglish,
+          phase: 'syncing',
+        });
+
+        setDownloadingTrackIds((prev) => new Set(prev).add(track.id));
+        let failed = false;
+        try {
+          const isCachedOnServer = serverCachedKeysRef.current.has(
+            makeCacheKey(track.id, voice)
+          );
+          const blob = isCachedOnServer
+            ? await fetchTrackWav(track, voice)
+            : await fetchFreeHindiMp3(track);
+          if (selectedVoiceRef.current !== voice) break;
+          await saveAudioOffline(track.id, voice, blob);
+          downloadedThisRun += 1;
+          await refreshOfflineMeta();
+        } catch {
+          skipped += 1;
+          failed = true;
+        } finally {
+          setDownloadingTrackIds((prev) => {
+            const next = new Set(prev);
+            next.delete(track.id);
+            return next;
+          });
+        }
+
+        // Small yield between tracks so playback and UI scrolling stay responsive
+        await new Promise((resolve) => window.setTimeout(resolve, failed ? 350 : 120));
+      }
+
+      autoSyncRunningRef.current = false;
+
+      if (selectedVoiceRef.current !== voice) return;
+
+      const finalSavedCount = getSavedSet().size;
+      if (finalSavedCount >= RAMAYAN_TRACKS.length) {
+        setAutoSyncStatus({
+          active: false,
+          completed: RAMAYAN_TRACKS.length,
+          total: RAMAYAN_TRACKS.length,
+          skipped,
+          currentTrackCode: null,
+          currentTrackTitle: null,
+          phase: 'complete',
+        });
+        if (downloadedThisRun > 0) {
+          setShowSyncCompleteBanner(true);
+        }
+      } else if (!navigator.onLine) {
+        setAutoSyncStatus({
+          active: false,
+          completed: finalSavedCount,
+          total: RAMAYAN_TRACKS.length,
+          skipped,
+          currentTrackCode: null,
+          currentTrackTitle: null,
+          phase: 'offline',
+        });
+      } else {
+        setAutoSyncStatus({
+          active: false,
+          completed: finalSavedCount,
+          total: RAMAYAN_TRACKS.length,
+          skipped,
+          currentTrackCode: null,
+          currentTrackTitle: null,
+          phase: 'paused',
+        });
+      }
+    },
+    [autoSyncEnabled, refreshOfflineMeta]
+  );
+
+  // Trigger startup sync shortly after initial vault & server cache check settle
+  useEffect(() => {
+    if (
+      !offlineReady ||
+      !serverCheckDone ||
+      !autoSyncEnabled ||
+      autoSyncPausedForSession ||
+      Boolean(batchState?.active)
+    ) {
+      return undefined;
+    }
+    if (!isOnline) {
+      if (offlineTrackIdsForVoice.size < RAMAYAN_TRACKS.length) {
+        setAutoSyncStatus((prev) =>
+          prev.phase === 'offline'
+            ? prev
+            : {
+                active: false,
+                completed: offlineTrackIdsForVoice.size,
+                total: RAMAYAN_TRACKS.length,
+                skipped: prev.skipped,
+                currentTrackCode: null,
+                currentTrackTitle: null,
+                phase: 'offline',
+              }
+        );
+      }
+      return undefined;
+    }
+    if (offlineTrackIdsForVoice.size >= RAMAYAN_TRACKS.length) {
+      return undefined;
+    }
+    if (autoSyncRunningRef.current) return undefined;
+
+    const timer = window.setTimeout(() => {
+      void runAutoSync();
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [
+    offlineReady,
+    serverCheckDone,
+    isOnline,
+    autoSyncEnabled,
+    autoSyncPausedForSession,
+    batchState?.active,
+    selectedVoice,
+    offlineTrackIdsForVoice.size,
+    runAutoSync,
+  ]);
+
+  // Auto-dismiss completion confirmation banner after 6 seconds
+  useEffect(() => {
+    if (!showSyncCompleteBanner) return undefined;
+    const timer = window.setTimeout(() => setShowSyncCompleteBanner(false), 6000);
+    return () => window.clearTimeout(timer);
+  }, [showSyncCompleteBanner]);
 
   // Tick down the server rate-limit cooldown live and auto-recheck when it resets
   useEffect(() => {
@@ -1081,6 +1425,7 @@ export default function App() {
     const unsaved = subset.filter((t) => !offlineTrackIdsForVoice.has(t.id));
     if (unsaved.length === 0) return;
 
+    autoSyncCancelRef.current = true;
     batchCancelRef.current = false;
     setBatchState({
       active: true,
@@ -1141,6 +1486,7 @@ export default function App() {
       return aCached - bCached;
     });
 
+    autoSyncCancelRef.current = true;
     batchCancelRef.current = false;
     setBatchState({
       active: true,
@@ -1203,8 +1549,53 @@ export default function App() {
   };
 
   const handleClearCache = async () => {
+    autoSyncCancelRef.current = true;
+    setAutoSyncPausedForSession(true);
+    setShowSyncCompleteBanner(false);
     await clearAllOfflineAudio();
     await refreshOfflineMeta();
+    setAutoSyncStatus({
+      active: false,
+      completed: 0,
+      total: RAMAYAN_TRACKS.length,
+      skipped: 0,
+      currentTrackCode: null,
+      currentTrackTitle: null,
+      phase: 'paused',
+    });
+  };
+
+  const handleToggleAutoSync = (enabled: boolean) => {
+    setAutoSyncEnabled(enabled);
+    if (enabled) {
+      setAutoSyncPausedForSession(false);
+    } else {
+      autoSyncCancelRef.current = true;
+      setAutoSyncStatus((prev) => ({
+        ...prev,
+        active: false,
+        phase: prev.phase === 'syncing' ? 'paused' : prev.phase,
+      }));
+    }
+  };
+
+  const handlePauseAutoSync = () => {
+    autoSyncCancelRef.current = true;
+    setAutoSyncPausedForSession(true);
+    setAutoSyncStatus((prev) => ({
+      ...prev,
+      active: false,
+      phase: 'paused',
+    }));
+  };
+
+  const handleTriggerSyncNow = () => {
+    setAutoSyncPausedForSession(false);
+    setShowSyncCompleteBanner(false);
+    if (!autoSyncEnabled) {
+      setAutoSyncEnabled(true);
+    }
+    void runAutoSync({ force: true });
   };
 
   const handleImportAudioFiles = async (files: FileList) => {
@@ -1249,9 +1640,20 @@ export default function App() {
   };
 
   const handleVoiceChange = (nextVoice: ReciterVoiceId) => {
+    autoSyncCancelRef.current = true;
+    setAutoSyncPausedForSession(false);
+    setShowSyncCompleteBanner(false);
     setSelectedVoice(nextVoice);
     stopAllPlayback();
     setAudioSource(null);
+    setAutoSyncStatus((prev) => ({
+      ...prev,
+      active: false,
+      phase: 'idle',
+      skipped: 0,
+      currentTrackCode: null,
+      currentTrackTitle: null,
+    }));
   };
 
   const handleSelectTrackFromList = (track: RamayanTrack) => {
@@ -1281,6 +1683,8 @@ export default function App() {
 
   const deviceProps = {
     track: activeTrack,
+    nextTrack,
+    allTracks: RAMAYAN_TRACKS,
     isPoweredOn,
     isPlaying,
     isLoadingAudio,
@@ -1324,6 +1728,63 @@ export default function App() {
     onUseBrowserSpeech: () => playWithBrowserSpeech(activeTrack),
   };
 
+  // Desktop keyboard shortcuts for fast hands-free control
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditing =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable;
+
+      if (e.key === 'Escape' && showShortcuts) {
+        setShowShortcuts(false);
+        return;
+      }
+      if (isEditing || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const key = e.key.toLowerCase();
+      if (e.key === ' ') {
+        e.preventDefault();
+        handleTogglePlay();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleJumpSeconds(10);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleJumpSeconds(-10);
+      } else if (key === 'n') {
+        goToIndex(activeIndex + 1, true);
+      } else if (key === 'p') {
+        goToIndex(activeIndex - 1, true);
+      } else if (key === 'm') {
+        setVolume((v) => (v > 0 ? 0 : 0.85));
+      } else if (key === 'b') {
+        handleToggleBookmark(activeTrack.id);
+      } else if (key === 'g') {
+        playerRef.current?.unlock();
+        devotionalAudio.playTempleBell(0.18 * Math.max(0.25, volume));
+      } else if (e.key === '1') {
+        setDesktopTab('lyrics');
+      } else if (e.key === '2') {
+        setDesktopTab('index');
+      } else if (e.key === '3') {
+        setDesktopTab('youtube');
+      } else if (e.key === '4') {
+        setDesktopTab('offline');
+      } else if (e.key === '/') {
+        e.preventDefault();
+        setDesktopTab('index');
+        window.setTimeout(() => searchInputRef.current?.focus(), 60);
+      } else if (e.key === '?') {
+        setShowShortcuts((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   return (
     <div className="relative min-h-dvh flex flex-col">
       {/* Living ambient atmospheric backdrop */}
@@ -1338,7 +1799,7 @@ export default function App() {
 
       {/* Top Bar Contract: Single row, 3 balanced zones */}
       <header
-        className="sticky top-0 z-30 h-[56px] backdrop-blur-md border-b border-[var(--sv-border-subtle)] transition-colors duration-300"
+        className="sticky top-0 z-30 h-[58px] backdrop-blur-xl border-b border-[var(--sv-border-subtle)] transition-colors duration-300"
         style={{ backgroundColor: 'var(--sv-header-bg)' }}
       >
         <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
@@ -1349,45 +1810,33 @@ export default function App() {
               setMobileTab('device');
               setDesktopTab('lyrics');
             }}
-            className="font-display text-lg sm:text-xl font-semibold tracking-wide text-[var(--sv-text-strong)] whitespace-nowrap shrink-0"
+            className="font-display text-lg sm:text-xl font-semibold tracking-[0.06em] text-[var(--sv-text-strong)] whitespace-nowrap shrink-0"
           >
             Sanatan Vani
           </a>
 
-          <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-[var(--sv-text-muted)]">
-            <button
-              type="button"
-              onClick={() => setDesktopTab('lyrics')}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                desktopTab === 'lyrics'
-                  ? 'border-[var(--sv-accent)] text-[var(--sv-text-strong)]'
-                  : 'border-transparent hover:text-[var(--sv-text)]'
-              }`}
-            >
-              Lyrics
-            </button>
-            <button
-              type="button"
-              onClick={() => setDesktopTab('index')}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                desktopTab === 'index'
-                  ? 'border-[var(--sv-accent)] text-[var(--sv-text-strong)]'
-                  : 'border-transparent hover:text-[var(--sv-text)]'
-              }`}
-            >
-              Track Index
-            </button>
-            <button
-              type="button"
-              onClick={() => setDesktopTab('offline')}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                desktopTab === 'offline'
-                  ? 'border-[var(--sv-accent)] text-[var(--sv-text-strong)]'
-                  : 'border-transparent hover:text-[var(--sv-text)]'
-              }`}
-            >
-              Offline Vault
-            </button>
+          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-[var(--sv-text-muted)]">
+            {(
+              [
+                { id: 'lyrics', label: 'Lyrics' },
+                { id: 'index', label: 'Track Index' },
+                { id: 'youtube', label: 'YouTube' },
+                { id: 'offline', label: 'Offline Vault' },
+              ] as const
+            ).map((nav) => (
+              <button
+                key={nav.id}
+                type="button"
+                onClick={() => setDesktopTab(nav.id)}
+                className={`relative whitespace-nowrap shrink-0 h-[58px] inline-flex items-center border-b-2 transition-colors cursor-pointer ${
+                  desktopTab === nav.id
+                    ? 'border-[var(--sv-accent)] text-[var(--sv-text-strong)]'
+                    : 'border-transparent hover:text-[var(--sv-text)]'
+                }`}
+              >
+                {nav.label}
+              </button>
+            ))}
           </nav>
 
           <div className="flex items-center shrink-0">
@@ -1404,6 +1853,7 @@ export default function App() {
           resolvedTheme={resolvedTheme}
           activeGranthName={activeGranth.shortLabel}
           onSelectTheme={setThemeChoice}
+          onOpenShortcuts={() => setShowShortcuts(true)}
         />
 
         {/* Offline status notice when connectivity drops */}
@@ -1413,6 +1863,91 @@ export default function App() {
             <span>
               Offline mode active — playing saved recordings from your device vault ({offlineTrackIdsForVoice.size} of {RAMAYAN_TRACKS.length} cached).
             </span>
+          </div>
+        )}
+
+        {/* Startup offline auto-sync status strip (in-flow, non-sticky) */}
+        {autoSyncStatus.phase === 'syncing' && !batchState?.active && (
+          <div className="sv-panel mb-6 rounded-2xl px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <Loader2 className="w-4 h-4 text-[var(--sv-accent)] animate-spin shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:text-sm text-[var(--sv-text-strong)]">
+                  <span className="font-medium">Syncing tracks offline</span>
+                  <span className="font-mono text-xs text-[var(--sv-gold)] tabular-nums">
+                    {offlineTrackIdsForVoice.size}/{RAMAYAN_TRACKS.length}
+                  </span>
+                  {autoSyncStatus.currentTrackCode && (
+                    <span className="text-xs text-[var(--sv-text-muted)] truncate">
+                      · {autoSyncStatus.currentTrackCode} {autoSyncStatus.currentTrackTitle}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1.5 h-1.5 w-full rounded-full bg-[var(--sv-surface-inset)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[var(--sv-accent)] transition-all duration-300"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((offlineTrackIdsForVoice.size / RAMAYAN_TRACKS.length) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handlePauseAutoSync}
+              className="min-h-[40px] px-3 rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-xs font-medium text-[var(--sv-text)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <Pause className="w-3.5 h-3.5" />
+              <span>Pause</span>
+            </button>
+          </div>
+        )}
+
+        {autoSyncStatus.phase === 'paused' &&
+          autoSyncEnabled &&
+          isOnline &&
+          !batchState?.active &&
+          offlineTrackIdsForVoice.size < RAMAYAN_TRACKS.length && (
+            <div className="mb-5 rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs sm:text-sm text-[var(--sv-text-muted)] tabular-nums">
+                Offline sync paused —{' '}
+                <span className="font-semibold text-[var(--sv-text-strong)]">
+                  {offlineTrackIdsForVoice.size}/{RAMAYAN_TRACKS.length}
+                </span>{' '}
+                tracks saved
+                {autoSyncStatus.skipped > 0 ? ` (${autoSyncStatus.skipped} skipped)` : ''}.
+              </div>
+              <button
+                type="button"
+                onClick={handleTriggerSyncNow}
+                className="min-h-[40px] px-3 rounded-lg border border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] text-xs font-semibold text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>Resume Sync</span>
+              </button>
+            </div>
+          )}
+
+        {showSyncCompleteBanner && autoSyncStatus.phase === 'complete' && (
+          <div className="mb-5 rounded-xl border border-[var(--sv-success-border)] bg-[var(--sv-success-bg)] px-4 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm text-[var(--sv-success)]">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>
+                All {RAMAYAN_TRACKS.length} tracks synced offline and ready to play without internet.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSyncCompleteBanner(false)}
+              aria-label="Dismiss sync complete notice"
+              className="p-1.5 rounded-lg hover:bg-black/10 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
@@ -1426,7 +1961,11 @@ export default function App() {
             {desktopTab === 'lyrics' && (
               <LyricsPanel
                 track={activeTrack}
+                prevTrack={prevTrack}
+                nextTrack={nextTrack}
                 isPlaying={isPlaying}
+                currentTime={currentTime}
+                duration={duration}
                 isSavedOffline={offlineTrackIdsForVoice.has(activeTrack.id)}
                 savedSizeBytes={activeOfflineMeta?.sizeBytes ?? 0}
                 isDownloading={downloadingTrackIds.has(activeTrack.id)}
@@ -1436,6 +1975,9 @@ export default function App() {
                 musicMix={musicMix}
                 onPlayTrack={handleTogglePlay}
                 onPlayAsSong={() => handlePlayAsSong(activeTrack)}
+                onPrev={() => goToIndex(activeIndex - 1, true)}
+                onNext={() => goToIndex(activeIndex + 1, true)}
+                onSeek={handleSeek}
                 onPlaybackStyleChange={handlePlaybackStyleChange}
                 onMusicMixChange={setMusicMix}
                 onSaveOffline={() => handleDownloadSingle(activeTrack)}
@@ -1456,9 +1998,29 @@ export default function App() {
                 serverCooldownSec={serverCooldownSec}
                 downloadingTrackIds={downloadingTrackIds}
                 bookmarkedIds={bookmarkedIds}
+                searchInputRef={searchInputRef}
                 onSelectTrack={handleSelectTrackFromList}
                 onPlayAsSong={handlePlayAsSong}
                 onDownloadTrack={handleDownloadSingle}
+              />
+            )}
+
+            {desktopTab === 'youtube' && (
+              <YouTubePanel
+                activeTrack={activeTrack}
+                isOnline={isOnline}
+                savedItems={youtubeItems}
+                selectedItemId={selectedYouTubeId}
+                onAddItem={(item) => {
+                  setYoutubeItems((prev) => [item, ...prev]);
+                  setSelectedYouTubeId(item.id);
+                }}
+                onSelectItem={(item) => setSelectedYouTubeId(item.id)}
+                onDeleteItem={(id) => {
+                  setYoutubeItems((prev) => prev.filter((item) => item.id !== id));
+                  if (selectedYouTubeId === id) setSelectedYouTubeId(null);
+                }}
+                onPauseDeviceAudio={stopAllPlayback}
               />
             )}
 
@@ -1472,6 +2034,8 @@ export default function App() {
                 errorMessage={errorMessage}
                 serverCachedIds={serverCachedIdsForVoice}
                 serverCooldownSec={serverCooldownSec}
+                autoSyncEnabled={autoSyncEnabled}
+                autoSyncStatus={autoSyncStatus}
                 onVoiceChange={handleVoiceChange}
                 onDownloadTracks={handleBatchDownload}
                 onCancelBatch={handleCancelBatch}
@@ -1479,6 +2043,9 @@ export default function App() {
                 onRefreshQuota={refreshServerCacheStatus}
                 onImportAudioFiles={handleImportAudioFiles}
                 onDownloadFreeTracks={handleDownloadFreeTracks}
+                onToggleAutoSync={handleToggleAutoSync}
+                onSyncNow={handleTriggerSyncNow}
+                onPauseAutoSync={handlePauseAutoSync}
               />
             )}
           </div>
@@ -1495,7 +2062,11 @@ export default function App() {
           {mobileTab === 'lyrics' && (
             <LyricsPanel
               track={activeTrack}
+              prevTrack={prevTrack}
+              nextTrack={nextTrack}
               isPlaying={isPlaying}
+              currentTime={currentTime}
+              duration={duration}
               isSavedOffline={offlineTrackIdsForVoice.has(activeTrack.id)}
               savedSizeBytes={activeOfflineMeta?.sizeBytes ?? 0}
               isDownloading={downloadingTrackIds.has(activeTrack.id)}
@@ -1505,6 +2076,9 @@ export default function App() {
               musicMix={musicMix}
               onPlayTrack={handleTogglePlay}
               onPlayAsSong={() => handlePlayAsSong(activeTrack)}
+              onPrev={() => goToIndex(activeIndex - 1, true)}
+              onNext={() => goToIndex(activeIndex + 1, true)}
+              onSeek={handleSeek}
               onPlaybackStyleChange={handlePlaybackStyleChange}
               onMusicMixChange={setMusicMix}
               onSaveOffline={() => handleDownloadSingle(activeTrack)}
@@ -1531,6 +2105,25 @@ export default function App() {
             />
           )}
 
+          {mobileTab === 'youtube' && (
+            <YouTubePanel
+              activeTrack={activeTrack}
+              isOnline={isOnline}
+              savedItems={youtubeItems}
+              selectedItemId={selectedYouTubeId}
+              onAddItem={(item) => {
+                setYoutubeItems((prev) => [item, ...prev]);
+                setSelectedYouTubeId(item.id);
+              }}
+              onSelectItem={(item) => setSelectedYouTubeId(item.id)}
+              onDeleteItem={(id) => {
+                setYoutubeItems((prev) => prev.filter((item) => item.id !== id));
+                if (selectedYouTubeId === id) setSelectedYouTubeId(null);
+              }}
+              onPauseDeviceAudio={stopAllPlayback}
+            />
+          )}
+
           {mobileTab === 'offline' && (
             <OfflineVaultPanel
               tracks={RAMAYAN_TRACKS}
@@ -1541,6 +2134,8 @@ export default function App() {
               errorMessage={errorMessage}
               serverCachedIds={serverCachedIdsForVoice}
               serverCooldownSec={serverCooldownSec}
+              autoSyncEnabled={autoSyncEnabled}
+              autoSyncStatus={autoSyncStatus}
               onVoiceChange={handleVoiceChange}
               onDownloadTracks={handleBatchDownload}
               onCancelBatch={handleCancelBatch}
@@ -1548,13 +2143,16 @@ export default function App() {
               onRefreshQuota={refreshServerCacheStatus}
               onImportAudioFiles={handleImportAudioFiles}
               onDownloadFreeTracks={handleDownloadFreeTracks}
+              onToggleAutoSync={handleToggleAutoSync}
+              onSyncNow={handleTriggerSyncNow}
+              onPauseAutoSync={handlePauseAutoSync}
             />
           )}
         </div>
         {/* Clean App & Developer Footer */}
-        <footer className="mt-10 pt-5 border-t border-[var(--sv-border-subtle)] text-center text-xs text-[var(--sv-text-subtle)]">
-          <span className="font-display text-[var(--sv-gold)] tracking-wide">Sanatan Vani</span>
-          <span className="mx-2" aria-hidden="true">·</span>
+        <footer className="mt-12 pt-6 border-t border-[var(--sv-border-subtle)] text-center text-xs text-[var(--sv-text-subtle)]">
+          <span className="font-display text-[var(--sv-gold)] tracking-[0.08em]">Sanatan Vani</span>
+          <span className="mx-2 opacity-50" aria-hidden="true">·</span>
           <span>Developed by <span className="text-[var(--sv-text)] font-medium">Ricky Khatri</span></span>
         </footer>
       </main>
@@ -1562,7 +2160,7 @@ export default function App() {
       {/* Mobile Fixed Thumb-Zone Bottom Tab Bar (60px height, keeps sticky total < 15%) */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[60px] backdrop-blur-md border-t border-[var(--sv-border-subtle)] grid grid-cols-4 items-center transition-colors duration-300"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[60px] backdrop-blur-xl border-t border-[var(--sv-border-subtle)] grid grid-cols-5 items-center transition-colors duration-300"
         style={{ backgroundColor: 'var(--sv-nav-bg)' }}
       >
         {(
@@ -1570,6 +2168,7 @@ export default function App() {
             { id: 'device', label: 'Device', icon: Disc3 },
             { id: 'lyrics', label: 'Lyrics', icon: BookOpen },
             { id: 'index', label: 'Index', icon: ListMusic },
+            { id: 'youtube', label: 'YouTube', icon: Youtube },
             { id: 'offline', label: 'Offline', icon: HardDrive },
           ] as const
         ).map((tab) => {
@@ -1580,16 +2179,73 @@ export default function App() {
               key={tab.id}
               type="button"
               onClick={() => setMobileTab(tab.id)}
-              className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+              className={`relative h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
                 active ? 'text-[var(--sv-accent)]' : 'text-[var(--sv-text-muted)]'
               }`}
             >
-              <Icon className="w-5 h-5" />
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 inset-x-4 h-[2px] rounded-full bg-[var(--sv-accent)]"
+                />
+              )}
+              <Icon className="w-[19px] h-[19px]" />
               <span className="text-[11px] font-medium leading-none">{tab.label}</span>
             </button>
           );
         })}
       </nav>
+        {/* Keyboard Shortcuts Modal (Desktop) */}
+      {showShortcuts && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
+          onClick={() => setShowShortcuts(false)}
+        >
+          <div
+            className="sv-fade-up sv-panel w-full max-w-sm rounded-[22px] p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 pb-3 border-b border-[var(--sv-border-subtle)]">
+              <div>
+                <h3 className="font-display text-lg font-semibold text-[var(--sv-text-strong)]">
+                  Keyboard Shortcuts
+                </h3>
+                <p className="mt-0.5 text-xs text-[var(--sv-text-muted)]">
+                  Quick controls while listening on desktop
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowShortcuts(false)}
+                aria-label="Close shortcuts"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 divide-y divide-[var(--sv-border-subtle)] text-sm">
+              {[
+                { key: 'Space', label: 'Play / Pause' },
+                { key: '← / →', label: 'Seek backward / forward 10s' },
+                { key: 'N / P', label: 'Next / Previous track' },
+                { key: 'M', label: 'Mute / Unmute volume' },
+                { key: 'B', label: 'Bookmark current track' },
+                { key: 'G', label: 'Ring temple bell' },
+                { key: '1 – 4', label: 'Switch Lyrics / Index / YouTube / Offline' },
+                { key: '/', label: 'Search track library' },
+              ].map((item) => (
+                <div key={item.key} className="py-2 flex items-center justify-between gap-4">
+                  <span className="text-[var(--sv-text-body)]">{item.label}</span>
+                  <kbd className="px-2 py-0.5 rounded-md border border-[var(--sv-border)] bg-[var(--sv-surface-inset)] font-mono text-xs text-[var(--sv-gold)] shrink-0">
+                    {item.key}
+                  </kbd>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

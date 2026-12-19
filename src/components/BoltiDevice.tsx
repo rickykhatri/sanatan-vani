@@ -26,6 +26,8 @@ import { RamayanTrack, RepeatMode } from '../types';
 
 interface BoltiDeviceProps {
   track: RamayanTrack;
+  nextTrack?: RamayanTrack;
+  allTracks?: RamayanTrack[];
   isPoweredOn: boolean;
   isPlaying: boolean;
   isLoadingAudio: boolean;
@@ -64,9 +66,23 @@ interface BoltiDeviceProps {
 }
 
 const SPEED_OPTIONS = [0.75, 1, 1.25];
+const DIAL_RING_RADIUS = 88;
+const DIAL_RING_CIRCUMFERENCE = 2 * Math.PI * DIAL_RING_RADIUS;
+
+function triggerHaptic(ms = 8) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
+  } catch {
+    // ignore unsupported vibration API
+  }
+}
 
 export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
   track,
+  nextTrack,
+  allTracks,
   isPoweredOn,
   isPlaying,
   isLoadingAudio,
@@ -112,13 +128,27 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
   const granth = getGranthById(kanda.granth);
   const raga = getRagaMeta(pickRagaForTrack(track.id, track.verseType));
   const displayDuration = duration > 0 ? duration : track.durationSec;
+  const progressRatio = isPoweredOn
+    ? Math.max(0, Math.min(1, displayDuration > 0 ? currentTime / displayDuration : 0))
+    : 0;
+  const ringOffset = DIAL_RING_CIRCUMFERENCE * (1 - progressRatio);
+  const progressPct = `${Math.round(progressRatio * 1000) / 10}%`;
+  const volumePct = `${Math.round(volume * 100)}%`;
+
+  // Live preview of typed keypad track number inside the LCD screen
+  const keypadPreviewTrack = (() => {
+    if (!keypadBuffer || !allTracks) return null;
+    const num = parseInt(keypadBuffer, 10);
+    if (Number.isNaN(num) || num < 1 || num > totalTracks) return null;
+    return allTracks.find((t) => t.number === num) ?? null;
+  })();
 
   // Auto-submit keypad after 2 digits
   useEffect(() => {
     if (keypadBuffer.length === 2) {
       const timer = setTimeout(() => {
         submitKeypad(keypadBuffer);
-      }, 320);
+      }, 360);
       return () => clearTimeout(timer);
     }
     return undefined;
@@ -143,12 +173,14 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
 
   const handleDigit = (digit: string) => {
     if (!isPoweredOn) return;
+    triggerHaptic(8);
     onKeyClickSound();
     setKeypadBuffer((prev) => (prev.length >= 2 ? digit : `${prev}${digit}`));
   };
 
   const handleClear = () => {
     if (!isPoweredOn) return;
+    triggerHaptic(6);
     onKeyClickSound();
     setKeypadBuffer('');
     setKeypadFeedback(null);
@@ -156,6 +188,7 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
 
   const handleGo = () => {
     if (!isPoweredOn) return;
+    triggerHaptic(10);
     onKeyClickSound();
     if (keypadBuffer.length > 0) {
       submitKeypad(keypadBuffer);
@@ -165,6 +198,7 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
   };
 
   const cycleSpeed = () => {
+    triggerHaptic(6);
     onKeyClickSound();
     const idx = SPEED_OPTIONS.indexOf(playbackRate);
     const next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
@@ -173,15 +207,16 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
 
   const triggerBellWithRipple = () => {
     if (!isPoweredOn) return;
+    triggerHaptic(14);
     setBellRippleKey((k) => k + 1);
     onRingBell();
   };
 
   return (
-    <div className="lacquer-body relative w-full rounded-[28px] border p-5 sm:p-6">
-      {/* Subtle metallic inner trim */}
+    <div className="lacquer-body relative w-full rounded-[32px] border p-5 sm:p-6">
+      {/* Hairline inner inlay */}
       <div
-        className="pointer-events-none absolute inset-[7px] rounded-[22px] border"
+        className="pointer-events-none absolute inset-[8px] rounded-[24px] border opacity-75"
         style={{ borderColor: 'var(--sv-device-trim)' }}
       />
 
@@ -191,10 +226,10 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
         style={{ borderColor: 'var(--sv-device-trim)' }}
       >
         <div className="min-w-0">
-          <div className="font-display text-base sm:text-lg font-semibold tracking-[0.1em] text-[var(--sv-gold)] truncate">
+          <div className="font-display text-base sm:text-[17px] font-semibold tracking-[0.14em] text-[var(--sv-gold)] truncate">
             SANATAN VANI
           </div>
-          <div className="text-[11px] text-[var(--sv-device-muted)] tracking-wide truncate">
+          <div className="mt-0.5 text-[11px] text-[var(--sv-device-muted)] tracking-wide truncate opacity-85">
             Ramayan · Bhagwat · Mahabharat · Shiv · Bhajan
           </div>
         </div>
@@ -202,11 +237,12 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
         <button
           type="button"
           onClick={() => {
+            triggerHaptic(10);
             onKeyClickSound();
             onTogglePower();
           }}
           aria-label={isPoweredOn ? 'Turn device standby' : 'Power on device'}
-          className="hw-key min-h-[44px] min-w-[44px] rounded-full border flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sv-accent)]"
+          className="hw-key min-h-[42px] min-w-[42px] rounded-full border flex items-center justify-center cursor-pointer"
         >
           <Power
             className="w-4 h-4 transition-colors"
@@ -215,66 +251,97 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
         </button>
       </div>
 
-      {/* Interactive Circular Speaker Grille & Diya Bell Dial */}
-      <div className="relative flex flex-col items-center py-5">
-        <div className="relative w-44 h-44 sm:w-48 sm:h-48 rounded-full speaker-grille border-[5px] border-[var(--sv-device-border)] shadow-[inset_0_8px_22px_rgba(0,0,0,0.65),0_12px_28px_rgba(0,0,0,0.38)] flex items-center justify-center">
-          {/* Active audio pulse ring */}
-          {isPoweredOn && isPlaying && (
-            <div className="speaker-pulse absolute inset-[-10px] rounded-full border-2 pointer-events-none" />
-          )}
-
-          {/* Bell tap expanding ripple ring */}
-          {bellRippleKey > 0 && (
-            <div
-              key={bellRippleKey}
-              className="sv-bell-ripple absolute inset-0 rounded-full border-2 pointer-events-none"
+      {/* Interactive Circular Speaker Grille, Precision Progress Arc & Diya Bell Dial */}
+      <div className="relative flex flex-col items-center py-5 sm:py-6">
+        <div className="relative w-48 h-48 sm:w-52 sm:h-52 flex items-center justify-center">
+          {/* Outer SVG Playback Progress Ring */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 192 192"
+            className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
+          >
+            <circle
+              cx="96"
+              cy="96"
+              r={DIAL_RING_RADIUS}
+              fill="none"
+              stroke="var(--sv-device-trim)"
+              strokeWidth="2.5"
             />
-          )}
+            <circle
+              cx="96"
+              cy="96"
+              r={DIAL_RING_RADIUS}
+              fill="none"
+              stroke="var(--sv-accent)"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeDasharray={DIAL_RING_CIRCUMFERENCE}
+              strokeDashoffset={ringOffset}
+              className="sv-progress-ring"
+              opacity={isPoweredOn ? 0.95 : 0.2}
+            />
+          </svg>
 
-          {/* Slowly rotating ornamental dashed ring while playing */}
-          <div
-            className={`absolute inset-[8px] rounded-full border border-dashed border-[var(--sv-gold)]/35 pointer-events-none ${
-              isPoweredOn && isPlaying ? 'sv-dial-spin' : ''
-            }`}
-          />
+          <div className="relative w-40 h-40 sm:w-44 sm:h-44 rounded-full speaker-grille border-[3px] border-[var(--sv-device-border)] shadow-[inset_0_10px_26px_rgba(0,0,0,0.68),0_14px_30px_rgba(0,0,0,0.36)] flex items-center justify-center">
+            {/* Active audio pulse ring */}
+            {isPoweredOn && isPlaying && (
+              <div className="speaker-pulse absolute inset-[-10px] rounded-full border-2 pointer-events-none" />
+            )}
 
-          {/* Concentric dial ring */}
-          <div className="w-32 h-32 sm:w-36 sm:h-36 rounded-full border border-[var(--sv-device-border)] flex items-center justify-center bg-black/35">
-            <button
-              type="button"
-              onClick={triggerBellWithRipple}
-              disabled={!isPoweredOn}
-              title="Tap to ring temple bell"
-              aria-label="Tap emblem to ring temple bell"
-              className="group relative w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden border-2 border-[var(--sv-accent)] shadow-lg cursor-pointer active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sv-gold)] disabled:cursor-default"
-            >
-              {!imgFailed ? (
-                <img
-                  src={COVER_EMBLEM}
-                  alt="Brass diya emblem — tap to ring temple bell"
-                  referrerPolicy="no-referrer"
-                  onError={() => setImgFailed(true)}
-                  className={`w-full h-full object-cover transition-all duration-500 ${
-                    isPoweredOn
-                      ? 'opacity-100 scale-100 group-hover:scale-105'
-                      : 'opacity-35 grayscale'
-                  }`}
-                />
-              ) : (
-                <div className="w-full h-full bg-gradient-to-br from-[var(--sv-device-from)] to-[var(--sv-device-to)] flex items-center justify-center font-hindi text-2xl text-[var(--sv-gold)]">
-                  ॐ
+            {/* Bell tap expanding ripple ring */}
+            {bellRippleKey > 0 && (
+              <div
+                key={bellRippleKey}
+                className="sv-bell-ripple absolute inset-0 rounded-full border-2 pointer-events-none"
+              />
+            )}
+
+            {/* Slowly rotating fine ornamental ring while playing */}
+            <div
+              className={`absolute inset-[9px] rounded-full border border-dashed border-[var(--sv-gold)]/28 pointer-events-none ${
+                isPoweredOn && isPlaying ? 'sv-dial-spin' : ''
+              }`}
+            />
+
+            {/* Concentric dial ring */}
+            <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full border border-[var(--sv-device-border)] flex items-center justify-center bg-black/40">
+              <button
+                type="button"
+                onClick={triggerBellWithRipple}
+                disabled={!isPoweredOn}
+                title="Tap to ring temple bell (G)"
+                aria-label="Tap emblem to ring temple bell"
+                className="group relative w-22 h-22 sm:w-26 sm:h-26 rounded-full overflow-hidden border border-[var(--sv-accent)]/85 shadow-xl cursor-pointer active:scale-95 transition-transform disabled:cursor-default"
+              >
+                {!imgFailed ? (
+                  <img
+                    src={COVER_EMBLEM}
+                    alt="Brass diya emblem — tap to ring temple bell"
+                    referrerPolicy="no-referrer"
+                    onError={() => setImgFailed(true)}
+                    className={`w-full h-full object-cover transition-all duration-500 ${
+                      isPoweredOn
+                        ? 'opacity-100 scale-100 group-hover:scale-105'
+                        : 'opacity-35 grayscale'
+                    }`}
+                  />
+                ) : (
+                  <div className="w-full h-full bg-gradient-to-br from-[var(--sv-device-from)] to-[var(--sv-device-to)] flex items-center justify-center font-hindi text-2xl text-[var(--sv-gold)]">
+                    ॐ
+                  </div>
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
+                <div className="absolute bottom-1.5 inset-x-0 text-center font-mono text-[10px] font-medium tracking-wider text-[#FFF3D6] tabular-nums">
+                  {track.code}/{totalTracks}
                 </div>
-              )}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-              <div className="absolute bottom-1.5 inset-x-0 text-center font-mono text-[10px] font-semibold tracking-wider text-[#FFF3D6] tabular-nums">
-                {track.code}/{totalTracks}
-              </div>
-            </button>
+              </button>
+            </div>
           </div>
         </div>
         {isPoweredOn && (
-          <span className="mt-2.5 text-[11px] text-[var(--sv-device-muted)]">
-            Tap dial to ring temple bell
+          <span className="mt-2.5 text-[11px] text-[var(--sv-device-muted)] opacity-85 tabular-nums">
+            Tap dial for temple bell · {Math.round(progressRatio * 100)}% played
           </span>
         )}
       </div>
@@ -323,17 +390,35 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
           {isPoweredOn ? (
             <>
               <div className="min-w-0 flex-1">
-                <div className="font-hindi text-xl sm:text-[22px] leading-snug truncate">
-                  {track.titleHindi}
-                </div>
-                <div
-                  className="mt-0.5 text-xs flex items-center gap-1.5 truncate"
-                  style={{ color: 'var(--sv-lcd-muted)' }}
-                >
-                  <span className="truncate">{track.titleEnglish}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="shrink-0">{track.verseType}</span>
-                </div>
+                {keypadBuffer && keypadPreviewTrack ? (
+                  <>
+                    <div className="font-hindi text-xl sm:text-[22px] leading-snug truncate">
+                      {keypadPreviewTrack.titleHindi}
+                    </div>
+                    <div
+                      className="mt-0.5 text-xs flex items-center gap-1.5 truncate"
+                      style={{ color: 'var(--sv-accent)' }}
+                    >
+                      <span className="font-mono shrink-0">CH {keypadPreviewTrack.code}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="truncate">{keypadPreviewTrack.titleEnglish}</span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="font-hindi text-xl sm:text-[22px] leading-snug truncate">
+                      {track.titleHindi}
+                    </div>
+                    <div
+                      className="mt-0.5 text-xs flex items-center gap-1.5 truncate"
+                      style={{ color: 'var(--sv-lcd-muted)' }}
+                    >
+                      <span className="truncate">{track.titleEnglish}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="shrink-0">{track.verseType}</span>
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* Live Equalizer Bars */}
@@ -375,6 +460,7 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
             disabled={!isPoweredOn || audioSource === 'speech'}
             onChange={(e) => onSeek(Number(e.target.value))}
             aria-label="Seek audio position"
+            style={{ '--sv-pct': progressPct } as React.CSSProperties}
             className="brass-slider w-full disabled:opacity-40"
           />
           <div
@@ -598,15 +684,12 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
       </div>
 
       {/* Bhajan Song Mode Bar */}
-      <div
-        className="mt-3 rounded-xl border px-2.5 py-2 flex items-center justify-between gap-2 bg-black/15"
-        style={{ borderColor: 'var(--sv-device-trim)' }}
-      >
-        <div className="flex items-center gap-1.5 min-w-0 text-[10px] text-[var(--sv-device-muted)]">
+      <div className="mt-3.5 rounded-xl px-3 py-2 flex items-center justify-between gap-2 bg-black/18">
+        <div className="flex items-center gap-1.5 min-w-0 text-[11px] text-[var(--sv-device-muted)]">
           <Music className="w-3.5 h-3.5 shrink-0 text-[var(--sv-gold)]" />
-          <span className="truncate">{playbackStyle === 'recite' ? 'Song mode' : raga.label}</span>
+          <span className="truncate">{playbackStyle === 'recite' ? 'Mode' : raga.label}</span>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
           {(
             [
               { id: 'recite', label: 'Recite' },
@@ -622,9 +705,9 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
                 onKeyClickSound();
                 onPlaybackStyleChange(mode.id);
               }}
-              className={`min-h-[30px] px-2 rounded-md text-[10px] font-semibold transition-colors cursor-pointer disabled:opacity-40 ${
+              className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-40 ${
                 playbackStyle === mode.id
-                  ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                  ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
                   : 'text-[var(--sv-device-muted)] hover:text-[var(--sv-device-ink)] hover:bg-white/10'
               }`}
             >
@@ -707,6 +790,7 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
           value={volume}
           onChange={(e) => onVolumeChange(Number(e.target.value))}
           aria-label="Speaker volume"
+          style={{ '--sv-pct': volumePct } as React.CSSProperties}
           className="brass-slider flex-1"
         />
 
@@ -720,11 +804,34 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
         </button>
       </div>
 
+      {/* Clickable Up Next Track Strip */}
+      {isPoweredOn && nextTrack && (
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(8);
+            onKeyClickSound();
+            onNext();
+          }}
+          className="mt-4 w-full rounded-xl bg-black/16 hover:bg-black/26 px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-medium text-[var(--sv-device-muted)] opacity-85">
+              Up next · Track {nextTrack.code}
+            </div>
+            <div className="font-hindi text-sm text-[var(--sv-device-ink)] truncate leading-snug">
+              {nextTrack.titleHindi}
+            </div>
+          </div>
+          <SkipForward className="w-4 h-4 shrink-0 text-[var(--sv-gold)]" />
+        </button>
+      )}
+
       <div
-        className="mt-4 pt-3 border-t text-center text-[11px] text-[var(--sv-device-muted)]"
+        className="mt-4 pt-3 border-t text-center text-[11px] text-[var(--sv-device-muted)] opacity-85"
         style={{ borderColor: 'var(--sv-device-trim)' }}
       >
-        Sanatan Vani · Developed by <span className="text-[var(--sv-gold)] font-medium">Ricky Khatri</span>
+        Sanatan Vani · <span className="text-[var(--sv-gold)] font-medium">Ricky Khatri</span>
       </div>
     </div>
   );

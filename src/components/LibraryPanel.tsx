@@ -3,9 +3,9 @@ import {
   Bookmark,
   Check,
   Download,
+  HardDrive,
   Loader2,
   Music,
-  Pause,
   Play,
   Search,
   X,
@@ -28,9 +28,21 @@ interface LibraryPanelProps {
   serverCooldownSec?: number;
   downloadingTrackIds: Set<string>;
   bookmarkedIds: Set<string>;
+  searchInputRef?: React.RefObject<HTMLInputElement | null>;
   onSelectTrack: (track: RamayanTrack) => void;
   onPlayAsSong?: (track: RamayanTrack) => void;
   onDownloadTrack: (track: RamayanTrack) => void;
+}
+
+function isSongCapableTrack(track: RamayanTrack): boolean {
+  return (
+    track.verseType === 'Bhajan' ||
+    track.verseType === 'Aarti' ||
+    track.verseType === 'Chalisa' ||
+    track.kanda === 'bhajan' ||
+    track.id === 'bhagwat-29' ||
+    track.id === 'shiv-57'
+  );
 }
 
 export const LibraryPanel: React.FC<LibraryPanelProps> = ({
@@ -42,12 +54,13 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
   serverCooldownSec = 0,
   downloadingTrackIds,
   bookmarkedIds,
+  searchInputRef,
   onSelectTrack,
   onPlayAsSong,
   onDownloadTrack,
 }) => {
   const [selectedGranth, setSelectedGranth] = useState<'all' | GranthId>('all');
-  const [filter, setFilter] = useState<'all' | 'bookmarks' | KandaId>('all');
+  const [filter, setFilter] = useState<'all' | 'bookmarks' | 'offline' | 'songs' | KandaId>('all');
   const [query, setQuery] = useState('');
 
   const granthCounts = useMemo(() => {
@@ -64,6 +77,8 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
     });
     return counts;
   }, [tracks]);
+
+  const songCount = useMemo(() => tracks.filter(isSongCapableTrack).length, [tracks]);
 
   const handleSelectGranth = (next: 'all' | GranthId) => {
     setSelectedGranth(next);
@@ -82,8 +97,18 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
       const kanda = getKandaById(t.kanda);
       const granth = getGranthById(kanda.granth);
       if (filter === 'bookmarks' && !bookmarkedIds.has(t.id)) return false;
+      if (filter === 'offline' && !offlineTrackIds.has(t.id)) return false;
+      if (filter === 'songs' && !isSongCapableTrack(t)) return false;
       if (selectedGranth !== 'all' && kanda.granth !== selectedGranth) return false;
-      if (filter !== 'all' && filter !== 'bookmarks' && t.kanda !== filter) return false;
+      if (
+        filter !== 'all' &&
+        filter !== 'bookmarks' &&
+        filter !== 'offline' &&
+        filter !== 'songs' &&
+        t.kanda !== filter
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         t.code.includes(q) ||
@@ -96,30 +121,30 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
         granth.shortLabel.toLowerCase().includes(q)
       );
     });
-  }, [tracks, selectedGranth, filter, query, bookmarkedIds]);
+  }, [tracks, selectedGranth, filter, query, bookmarkedIds, offlineTrackIds]);
 
   const activeGranthInfo = selectedGranth !== 'all' ? getGranthById(selectedGranth) : null;
 
   return (
-    <div className="space-y-4">
-      {/* Puran / Granth Identifier Selector */}
-      <div className="space-y-2">
+    <div className="sv-fade-up space-y-4">
+      {/* Illustrated Scripture & Puran Selector Cards */}
+      <div className="space-y-3">
         <div className="flex items-center justify-between gap-2 px-0.5">
-          <span className="text-xs font-semibold text-[var(--sv-text-muted)]">
+          <span className="font-display text-xs tracking-wider font-semibold text-[var(--sv-gold)]">
             Scripture &amp; Puran Library
           </span>
           {selectedGranth !== 'all' && (
             <button
               type="button"
               onClick={() => handleSelectGranth('all')}
-              className="text-xs font-medium text-[var(--sv-gold)] hover:text-[var(--sv-text-strong)] cursor-pointer"
+              className="text-xs font-medium text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] cursor-pointer transition-colors"
             >
               Show All ({tracks.length})
             </button>
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           {GRANTHS.map((granth) => {
             const active = selectedGranth === granth.id;
             const count = granthCounts[granth.id];
@@ -128,26 +153,42 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                 key={granth.id}
                 type="button"
                 onClick={() => handleSelectGranth(active ? 'all' : granth.id)}
-                className={`sv-interactive-card text-left rounded-xl border p-3 min-h-[68px] cursor-pointer flex flex-col justify-between ${
+                className={`sv-interactive-card group relative overflow-hidden text-left rounded-2xl h-[96px] sm:h-[108px] cursor-pointer flex flex-col justify-end p-3.5 transition-all ${
                   active
-                    ? 'border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] shadow-sm'
-                    : 'border-[var(--sv-border)] bg-[var(--sv-surface)] hover:bg-[var(--sv-surface-hover)]'
+                    ? 'ring-2 ring-[var(--sv-accent)] shadow-lg'
+                    : 'ring-1 ring-[var(--sv-border)] hover:ring-[var(--sv-border-strong)]'
                 }`}
               >
-                <div className="font-hindi text-[15px] leading-snug text-[var(--sv-text-strong)] truncate">
-                  {granth.nameHindi}
-                </div>
-                <div className="mt-1 flex items-center justify-between gap-1 text-[11px]">
-                  <span
-                    className={`font-semibold truncate ${
-                      active ? 'text-[var(--sv-accent)]' : 'text-[var(--sv-text-muted)]'
-                    }`}
-                  >
-                    {granth.shortLabel}
-                  </span>
-                  <span className="font-mono text-[var(--sv-text-subtle)] tabular-nums shrink-0">
-                    {count}
-                  </span>
+                <img
+                  src={granth.coverImage}
+                  alt={granth.nameEnglish}
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                />
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background: active
+                      ? 'linear-gradient(to top, rgba(12, 7, 4, 0.94) 15%, rgba(12, 7, 4, 0.36) 100%)'
+                      : 'linear-gradient(to top, rgba(12, 7, 4, 0.92) 10%, rgba(12, 7, 4, 0.42) 100%)',
+                  }}
+                />
+                <div className="relative z-10 min-w-0">
+                  <div className="font-hindi text-[15px] leading-snug text-[#FFF8EC] truncate">
+                    {granth.nameHindi}
+                  </div>
+                  <div className="mt-0.5 flex items-center justify-between gap-1 text-[11px]">
+                    <span
+                      className={`font-medium truncate ${
+                        active ? 'text-[#F5CF7E]' : 'text-[#E6D4BC]'
+                      }`}
+                    >
+                      {granth.shortLabel}
+                    </span>
+                    <span className="font-mono text-[#D2C0A6] tabular-nums shrink-0 opacity-90">
+                      {count}
+                    </span>
+                  </div>
                 </div>
               </button>
             );
@@ -157,38 +198,39 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
 
       {/* Search bar */}
       <div className="relative">
-        <Search className="w-4 h-4 text-[var(--sv-text-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Search className="w-4 h-4 text-[var(--sv-text-subtle)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
+          ref={searchInputRef}
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search track (01–66), Ramayan, Bhagwat, Shiv Puran, or Bhajan..."
-          className="w-full min-h-[46px] pl-10 pr-10 rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface)] text-sm text-[var(--sv-text)] placeholder:text-[var(--sv-text-subtle)] focus:outline-none focus:border-[var(--sv-border-strong)] transition-colors"
+          placeholder="Search track (01–69), Ramayan, Bhagwat, Shiv Puran, or Bhajan..."
+          className="sv-panel w-full min-h-[48px] pl-11 pr-10 rounded-2xl text-sm text-[var(--sv-text)] placeholder:text-[var(--sv-text-subtle)] focus:outline-none focus:border-[var(--sv-border-strong)] transition-colors"
         />
         {query && (
           <button
             type="button"
             onClick={() => setQuery('')}
             aria-label="Clear search"
-            className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] cursor-pointer"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         )}
       </div>
 
-      {/* Secondary quick filters */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+      {/* Calm tonal quick filters */}
+      <div className="flex items-center gap-1 overflow-x-auto pb-1">
         <button
           type="button"
           onClick={() => {
             setSelectedGranth('all');
             setFilter('all');
           }}
-          className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+          className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
             selectedGranth === 'all' && filter === 'all'
               ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
-              : 'bg-[var(--sv-surface)] text-[var(--sv-text-muted)] border border-[var(--sv-border)] hover:bg-[var(--sv-surface-hover)]'
+              : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
           }`}
         >
           All ({tracks.length})
@@ -197,16 +239,46 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
           type="button"
           onClick={() => {
             setSelectedGranth('all');
+            setFilter('songs');
+          }}
+          className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+            filter === 'songs'
+              ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
+              : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
+          }`}
+        >
+          <Music className="w-3.5 h-3.5" />
+          <span>Songs ({songCount})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedGranth('all');
+            setFilter('offline');
+          }}
+          className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+            filter === 'offline'
+              ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
+              : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
+          }`}
+        >
+          <HardDrive className="w-3.5 h-3.5" />
+          <span>Saved ({offlineTrackIds.size})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedGranth('all');
             setFilter('bookmarks');
           }}
-          className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+          className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
             filter === 'bookmarks'
               ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
-              : 'bg-[var(--sv-surface)] text-[var(--sv-text-muted)] border border-[var(--sv-border)] hover:bg-[var(--sv-surface-hover)]'
+              : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
           }`}
         >
           <Bookmark className="w-3.5 h-3.5" />
-          <span>Saved Marks ({bookmarkedIds.size})</span>
+          <span>Marks ({bookmarkedIds.size})</span>
         </button>
         <button
           type="button"
@@ -214,7 +286,7 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
             const chalisa = tracks.find((t) => t.id === 'stuti-23-full' || t.code === '23');
             if (chalisa) onSelectTrack(chalisa);
           }}
-          className="min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors border border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)]"
+          className="min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)]"
         >
           Hanuman Chalisa
         </button>
@@ -226,10 +298,10 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
               setSelectedGranth('ramayan');
               setFilter(kanda.id);
             }}
-            className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               filter === kanda.id
                 ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
-                : 'bg-[var(--sv-surface)] text-[var(--sv-text-muted)] border border-[var(--sv-border)] hover:bg-[var(--sv-surface-hover)]'
+                : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
             }`}
           >
             {kanda.nameEnglish}
@@ -239,25 +311,32 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
 
       {/* Concise Granth / Puran context strip when one scripture is selected */}
       {activeGranthInfo && (
-        <div className="rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] px-4 py-3 text-xs text-[var(--sv-text-body)] leading-relaxed">
-          <span className="font-semibold text-[var(--sv-gold)]">
-            {activeGranthInfo.nameEnglish} ({activeGranthInfo.nameHindi})
+        <div className="rounded-2xl bg-[var(--sv-surface-alt)] px-4 py-3 flex items-center justify-between gap-3 text-xs text-[var(--sv-text-body)] leading-relaxed">
+          <div className="min-w-0">
+            <span className="font-semibold text-[var(--sv-gold)]">
+              {activeGranthInfo.nameEnglish} ({activeGranthInfo.nameHindi})
+            </span>
+            <span className="mx-1.5 opacity-60" aria-hidden="true">·</span>
+            <span>{activeGranthInfo.categoryLabel}</span>
+            <span className="mx-1.5 opacity-60" aria-hidden="true">·</span>
+            <span>{activeGranthInfo.subtitle}</span>
+          </div>
+          <span className="font-mono text-[var(--sv-gold)] tabular-nums shrink-0">
+            {filteredTracks.length} tracks
           </span>
-          <span className="mx-1.5 text-[var(--sv-text-subtle)]" aria-hidden="true">·</span>
-          <span>{activeGranthInfo.categoryLabel}</span>
-          <span className="mx-1.5 text-[var(--sv-text-subtle)]" aria-hidden="true">·</span>
-          <span>{activeGranthInfo.subtitle}</span>
         </div>
       )}
 
       {/* Track booklet rows */}
-      <div className="rounded-2xl border border-[var(--sv-border)] bg-[var(--sv-surface)] divide-y divide-[var(--sv-border-subtle)] overflow-hidden transition-colors duration-300">
+      <div className="sv-panel rounded-[22px] divide-y divide-[var(--sv-border-subtle)] overflow-hidden">
         {filteredTracks.length === 0 ? (
           <div className="p-8 text-center">
             <p className="text-sm text-[var(--sv-text-muted)]">
               {filter === 'bookmarks'
                 ? 'No bookmarked verses yet. Tap Mark on the device or lyrics view to save your favorites.'
-                : 'No matching tracks found.'}
+                : filter === 'offline'
+                  ? 'No saved offline tracks yet. Tap the download icon on any track or visit Offline Vault.'
+                  : 'No matching tracks found.'}
             </p>
           </div>
         ) : (
@@ -275,7 +354,7 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                   isActive ? 'bg-[var(--sv-surface-alt)]' : 'hover:bg-[var(--sv-surface-hover)]'
                 }`}
               >
-                {/* Track number / play affordance */}
+                {/* Track number / live equalizer / play affordance */}
                 <button
                   type="button"
                   onClick={() => onSelectTrack(track)}
@@ -289,7 +368,11 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                     }`}
                   >
                     {isActive && isPlaying ? (
-                      <Pause className="w-4 h-4 fill-current" />
+                      <div aria-hidden="true" className="sv-eq-playing flex items-end gap-[2px] h-3.5">
+                        <span className="sv-eq-bar w-[2.5px] h-full rounded-full bg-current" />
+                        <span className="sv-eq-bar w-[2.5px] h-full rounded-full bg-current" />
+                        <span className="sv-eq-bar w-[2.5px] h-full rounded-full bg-current" />
+                      </div>
                     ) : isActive ? (
                       <Play className="w-4 h-4 fill-current ml-0.5" />
                     ) : (
@@ -341,23 +424,17 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                 </button>
 
                 {/* Play as Song button on Bhajan / Aarti / Chalisa tracks */}
-                {onPlayAsSong &&
-                  (track.verseType === 'Bhajan' ||
-                    track.verseType === 'Aarti' ||
-                    track.verseType === 'Chalisa' ||
-                    track.kanda === 'bhajan' ||
-                    track.id === 'bhagwat-29' ||
-                    track.id === 'shiv-57') && (
-                    <button
-                      type="button"
-                      onClick={() => onPlayAsSong(track)}
-                      title="Play as Bhajan song with harmonium & tabla"
-                      aria-label={`Play ${track.titleEnglish} as song`}
-                      className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center shrink-0 text-[var(--sv-gold)] hover:bg-[var(--sv-surface-inset)] transition-colors cursor-pointer"
-                    >
-                      <Music className="w-4 h-4" />
-                    </button>
-                  )}
+                {onPlayAsSong && isSongCapableTrack(track) && (
+                  <button
+                    type="button"
+                    onClick={() => onPlayAsSong(track)}
+                    title="Play as Bhajan song with harmonium & tabla"
+                    aria-label={`Play ${track.titleEnglish} as song`}
+                    className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center shrink-0 text-[var(--sv-gold)] hover:bg-[var(--sv-surface-inset)] transition-colors cursor-pointer"
+                  >
+                    <Music className="w-4 h-4" />
+                  </button>
+                )}
 
                 {/* Save offline button */}
                 <button
