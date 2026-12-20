@@ -1142,7 +1142,13 @@ export default function App() {
     player.setPlaybackRate(playbackRate);
     playerRef.current = player;
 
+    const unlockOnGesture = () => {
+      player.unlock();
+    };
+    document.addEventListener('pointerdown', unlockOnGesture, { once: true, capture: true, passive: true });
+
     return () => {
+      document.removeEventListener('pointerdown', unlockOnGesture, { capture: true });
       clearMelodyTimer();
       bhajanMusicEngine.stop();
       player.destroy();
@@ -1156,7 +1162,7 @@ export default function App() {
   // Android lock screen & notification media controls (Media Session API)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
-    if (youtubePlaying) return;
+    if (youtubePlaying || bgAudioActive || (Boolean(selectedYouTubeId) && !isPlaying)) return;
     const kanda = getKandaById(activeTrack.kanda);
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -1168,6 +1174,7 @@ export default function App() {
           { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
         ],
       });
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
       navigator.mediaSession.setActionHandler('play', () => {
         if (playbackStyle === 'melody') {
           bhajanMusicEngine.unlock();
@@ -1196,7 +1203,19 @@ export default function App() {
     } catch {
       // MediaSession partially unsupported
     }
-  }, [activeTrack, activeIndex, selectedVoice, playbackStyle, youtubePlaying, goToIndex, loadAndPlayTrack, stopSpeech]);
+  }, [
+    activeTrack,
+    activeIndex,
+    selectedVoice,
+    playbackStyle,
+    youtubePlaying,
+    bgAudioActive,
+    selectedYouTubeId,
+    isPlaying,
+    goToIndex,
+    loadAndPlayTrack,
+    stopSpeech,
+  ]);
 
   const handleTogglePower = () => {
     if (isPoweredOn) {

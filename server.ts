@@ -644,25 +644,73 @@ async function startServer() {
   }
   const bgAudioSearchCache = new Map<string, { ts: number; results: BackgroundAudioTrack[] }>();
 
+  const cleanAudioQuery = (q: string): string =>
+    q
+      .replace(/\|.*$/g, ' ')
+      .replace(/\(.*?\)|\[.*?\]/g, ' ')
+      .replace(
+        /\b(full\s*video|official\s*video|lyrical\s*video|music\s*video|audio\s*song|video\s*song|hd|4k|1080p|lyrics|with\s*lyrics|latest|superhit|devotional\s*song|bhakti\s*song|bhajan\s*song|song|video)\b/gi,
+        ' '
+      )
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const expandDevotionalQuery = (clean: string): string => {
+    const lower = clean.toLowerCase();
+    if (lower.includes('namami') || lower.includes('shamishan')) return 'Rudrashtakam';
+    if (lower.includes('ramchandra') && lower.includes('kripalu')) return 'Ramchandra Kripalu Bhajman';
+    if (lower.includes('shiv') && lower.includes('tandav')) return 'Shiv Tandav Stotram';
+    if (lower.includes('jai') && lower.includes('jagdish')) return 'Om Jai Jagdish Hare';
+    if (lower.includes('hanuman') && lower.includes('chalisa')) return 'Hanuman Chalisa';
+    return clean;
+  };
+
+  const scoreAudioTrackMatch = (queryTokens: string[], title: string, artist: string): number => {
+    if (queryTokens.length === 0) return 1;
+    const hay = `${title} ${artist}`.toLowerCase();
+    let hits = 0;
+    for (const tok of queryTokens) {
+      if (hay.includes(tok)) {
+        hits += 2;
+      } else if (tok.length >= 5 && hay.includes(tok.slice(0, tok.length - 1))) {
+        hits += 1;
+      }
+    }
+    return hits;
+  };
+
   app.get('/api/audio/search', async (req, res) => {
     try {
       const rawQ = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-      if (!rawQ || rawQ.length > 120) {
+      if (!rawQ || rawQ.length > 160) {
         res.status(400).json({ error: 'Please enter a valid search query.' });
         return;
       }
 
-      const cacheKey = rawQ.toLowerCase();
+      const cleaned = cleanAudioQuery(rawQ) || rawQ;
+      const expanded = expandDevotionalQuery(cleaned);
+      const searchTerm = cleaned.split(/\s+/).slice(0, 5).join(' ');
+      const cacheKey = `${searchTerm.toLowerCase()}|${expanded.toLowerCase()}`;
       const cached = bgAudioSearchCache.get(cacheKey);
       if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
         res.json({ results: cached.results });
         return;
       }
 
-      const audiusPromise = (async (): Promise<BackgroundAudioTrack[]> => {
+      const queryTokens = Array.from(
+        new Set(
+          `${searchTerm} ${expanded}`
+            .toLowerCase()
+            .split(/\s+/)
+            .filter((w) => w.length >= 3 && !['bhajan', 'aarti', 'stuti', 'full', 'hindi'].includes(w))
+        )
+      );
+
+      const queryAudius = async (term: string): Promise<BackgroundAudioTrack[]> => {
         try {
           const r = await fetch(
-            `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(rawQ)}&limit=8`,
+            `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(term)}&limit=8`,
             { signal: AbortSignal.timeout(4500) }
           );
           if (!r.ok) return [];
@@ -689,20 +737,20 @@ async function startServer() {
         } catch {
           return [];
         }
-      })();
+      };
 
-      const archivePromise = (async (): Promise<BackgroundAudioTrack[]> => {
+      const queryArchive = async (term: string): Promise<BackgroundAudioTrack[]> => {
         try {
-          const qExpr = `${rawQ} AND mediatype:(audio)`;
+          const qExpr = `${term} AND mediatype:(audio)`;
           const r = await fetch(
-            `https://archive.org/advancedsearch.php?q=${encodeURIComponent(qExpr)}&fl[]=identifier,title,creator&output=json&rows=5`,
+            `https://archive.org/advancedsearch.php?q=${encodeURIComponent(qExpr)}&fl[]=identifier,title,creator&output=json&rows=6`,
             { signal: AbortSignal.timeout(4500) }
           );
           if (!r.ok) return [];
           const json = (await r.json()) as {
             response?: { docs?: Array<{ identifier?: string; title?: string; creator?: string | string[] }> };
           };
-          const docs = (json.response?.docs ?? []).slice(0, 4);
+          const docs = (json.response?.docs ?? []).slice(0, 5);
           const resolved = await Promise.all(
             docs.map(async (doc): Promise<BackgroundAudioTrack | null> => {
               const id = typeof doc.identifier === 'string' ? doc.identifier : '';
@@ -738,10 +786,33 @@ async function startServer() {
         } catch {
           return [];
         }
-      })();
+      };
 
-      const [audiusTracks, archiveTracks] = await Promise.all([audiusPromise, archivePromise]);
-      const results = [...audiusTracks, ...archiveTracks].slice(0, 12);
+      const searches: Array<Promise<BackgroundAudioTrack[]>> = [
+        queryAudius(searchTerm),
+        queryArchive(searchTerm),
+      ];
+      if (expanded.toLowerCase() !== searchTerm.toLowerCase()) {
+        searches.push(queryAudius(expanded), queryArchive(expanded));
+      }
+
+      const batches = await Promise.all(searches);
+      const dedup = new Map<string, BackgroundAudioTrack>();
+      for (const list of batches) {
+        for (const item of list) {
+          if (!dedup.has(item.id)) dedup.set(item.id, item);
+        }
+      }
+
+      const scored = Array.from(dedup.values())
+        .map((track) => ({
+          track,
+          score: scoreAudioTrackMatch(queryTokens, track.title, track.artist),
+        }))
+        .filter((entry) => queryTokens.length === 0 || entry.score >= 2)
+        .sort((a, b) => b.score - a.score);
+
+      const results = scored.map((s) => s.track).slice(0, 12);
 
       if (bgAudioSearchCache.size >= 60) {
         const oldestKey = bgAudioSearchCache.keys().next().value;

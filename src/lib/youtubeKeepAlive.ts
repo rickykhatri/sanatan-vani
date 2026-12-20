@@ -44,16 +44,58 @@ function createSilentWavDataUrl(): string {
   return `data:audio/wav;base64,${btoa(binary)}`;
 }
 
+let cachedSilentWavUrl: string | null = null;
+
+export function getSilentWavDataUrl(): string {
+  if (!cachedSilentWavUrl) {
+    cachedSilentWavUrl = createSilentWavDataUrl();
+  }
+  return cachedSilentWavUrl;
+}
+
+/**
+ * Synchronously unlocks an HTMLAudioElement inside a user gesture so
+ * subsequent async `.play()` calls (after fetch or background transition)
+ * succeed on mobile Safari & Chrome.
+ */
+export function unlockAudioElement(el: HTMLAudioElement | null): void {
+  if (!el) return;
+  if (el.dataset.unlocked === '1' || (el.src && !el.paused)) return;
+  try {
+    const hadRealSrc = Boolean(el.getAttribute('src')) && !el.src.startsWith('data:audio/wav');
+    if (hadRealSrc) return;
+    el.src = getSilentWavDataUrl();
+    el.muted = true;
+    const p = el.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        // Only pause if caller hasn't swapped in a real stream while resolving
+        if (el.src.startsWith('data:audio/wav')) {
+          el.pause();
+        }
+        el.muted = false;
+        el.dataset.unlocked = '1';
+      }).catch(() => {
+        el.muted = false;
+      });
+    } else {
+      el.muted = false;
+      el.dataset.unlocked = '1';
+    }
+  } catch {
+    el.muted = false;
+  }
+}
+
 class YouTubeKeepAliveEngine {
   private audio: HTMLAudioElement | null = null;
-  private dataUrl: string | null = null;
   private active = false;
+  private unlocked = false;
 
   private ensureAudio(): HTMLAudioElement | null {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
     if (!this.audio) {
-      this.dataUrl = createSilentWavDataUrl();
-      const el = new Audio(this.dataUrl);
+      const el = new Audio(getSilentWavDataUrl());
       el.loop = true;
       el.preload = 'auto';
       el.volume = 0.01; // Near-zero volume so it keeps audio focus without audible output
@@ -65,10 +107,11 @@ class YouTubeKeepAliveEngine {
 
   public unlock(): void {
     const el = this.ensureAudio();
-    if (!el || this.active) return;
-    // Play and immediately keep silent loop ready inside gesture so later async start() succeeds
+    if (!el || this.active || this.unlocked) return;
+    // Play and immediately pause silent loop inside gesture so later async start() succeeds
     el.play()
       .then(() => {
+        this.unlocked = true;
         if (!this.active) {
           el.pause();
         }
@@ -83,9 +126,13 @@ class YouTubeKeepAliveEngine {
     if (!el) return;
     this.active = true;
     if (el.paused) {
-      el.play().catch(() => {
-        // Ignore autoplay rejection if triggered outside gesture
-      });
+      el.play()
+        .then(() => {
+          this.unlocked = true;
+        })
+        .catch(() => {
+          // Ignore autoplay rejection if triggered outside gesture
+        });
     }
   }
 

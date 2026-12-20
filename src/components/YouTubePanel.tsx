@@ -29,7 +29,7 @@ import {
   SavedYouTubeItem,
   YTPlayerInstance,
 } from '../lib/youtube';
-import { youtubeKeepAlive } from '../lib/youtubeKeepAlive';
+import { unlockAudioElement, youtubeKeepAlive } from '../lib/youtubeKeepAlive';
 import { RamayanTrack } from '../types';
 
 interface YouTubeSearchResult {
@@ -210,6 +210,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
   const [ytPlaying, setYtPlaying] = useState(false);
   const [miniDismissed, setMiniDismissed] = useState(false);
   const [bgResumedNotice, setBgResumedNotice] = useState(false);
+  const [bgAutoHandoffNotice, setBgAutoHandoffNotice] = useState(false);
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [isAutoAdvancing, setIsAutoAdvancing] = useState(false);
   const [apiFallbackUrl, setApiFallbackUrl] = useState<string | null>(null);
@@ -223,6 +224,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
   const [audioDuration, setAudioDuration] = useState(0);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [switchingToAudio, setSwitchingToAudio] = useState(false);
+  const [matchedBgStream, setMatchedBgStream] = useState<BackgroundAudioTrack | null>(null);
 
   const bgAudioRef = useRef<HTMLAudioElement | null>(null);
   const playerHostRef = useRef<HTMLDivElement | null>(null);
@@ -235,9 +237,15 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
   const autoPlayEnabledRef = useRef(autoPlayEnabled);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const recentAutoPlayedIdsRef = useRef<Set<string>>(new Set());
+  const matchedBgStreamRef = useRef<BackgroundAudioTrack | null>(null);
+  const matchedCatalogTracksRef = useRef<RamayanTrack[]>([]);
+  const onPlayCatalogTrackRef = useRef(onPlayCatalogTrack);
+  const pauseVerifyTimerRef = useRef<number | null>(null);
 
   bgPlaybackModeRef.current = bgPlaybackMode;
   autoPlayEnabledRef.current = autoPlayEnabled;
+  matchedBgStreamRef.current = matchedBgStream;
+  onPlayCatalogTrackRef.current = onPlayCatalogTrack;
 
   // Notify App.tsx whether native background MP3 player is active so it stays mounted across tabs
   useEffect(() => {
@@ -253,6 +261,93 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
     const q = lastSearched || selectedItem?.title || searchQuery;
     return findMatchingCatalogTracks(q);
   }, [lastSearched, selectedItem?.title, searchQuery]);
+  matchedCatalogTracksRef.current = matchedCatalogTracks;
+
+  // Passive document-level unlock so tapping directly inside cross-origin YouTube iframe still has unlocked audio
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const handleFirstGesture = () => {
+      if (bgPlaybackModeRef.current) {
+        youtubeKeepAlive.unlock();
+        unlockAudioElement(bgAudioRef.current);
+      }
+    };
+    document.addEventListener('pointerdown', handleFirstGesture, { capture: true, passive: true });
+    return () => {
+      document.removeEventListener('pointerdown', handleFirstGesture, { capture: true });
+    };
+  }, []);
+
+  // Pre-resolve matching Background MP3 stream for the current YouTube item so mobile background handoff is instant
+  useEffect(() => {
+    if (!selectedItem || !isOnline || !bgPlaybackMode) {
+      setMatchedBgStream(null);
+      return undefined;
+    }
+
+    const cleanTitle = selectedItem.title
+      .replace(/\|.*$/g, ' ')
+      .replace(/\(.*?\)|\[.*?\]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleanTitle) {
+      setMatchedBgStream(null);
+      return undefined;
+    }
+
+    const tokens = cleanTitle
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((w) => w.length >= 3 && !['bhajan', 'full', 'video', 'official', 'song', 'hindi'].includes(w));
+
+    const findBest = (list: BackgroundAudioTrack[]): BackgroundAudioTrack | null => {
+      if (list.length === 0) return null;
+      if (tokens.length === 0) return list[0];
+      let best: { item: BackgroundAudioTrack; score: number } | null = null;
+      for (const item of list) {
+        const hay = `${item.title} ${item.artist}`.toLowerCase();
+        let score = 0;
+        for (const t of tokens) {
+          if (hay.includes(t)) score += 2;
+          else if (t.length >= 5 && hay.includes(t.slice(0, t.length - 1))) score += 1;
+        }
+        if (score >= 2 && (!best || score > best.score)) {
+          best = { item, score };
+        }
+      }
+      return best?.item ?? null;
+    };
+
+    const existingMatch = findBest(audioResults);
+    if (existingMatch) {
+      setMatchedBgStream(existingMatch);
+      return undefined;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+    fetch(`/api/audio/search?q=${encodeURIComponent(cleanTitle)}`, {
+      signal: controller.signal,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { results?: BackgroundAudioTrack[] } | null) => {
+        if (cancelled) return;
+        const tracks = Array.isArray(data?.results) ? data.results : [];
+        if (tracks.length > 0) {
+          setMatchedBgStream(findBest(tracks) ?? tracks[0]);
+        } else {
+          setMatchedBgStream(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setMatchedBgStream(null);
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [selectedItem, isOnline, bgPlaybackMode, audioResults]);
 
   // Combined playing signal for App.tsx MediaSession ownership
   useEffect(() => {
@@ -296,12 +391,14 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
       if (clearTrack) {
         el.removeAttribute('src');
         el.load();
+        delete el.dataset.unlocked;
       }
     }
     setAudioPlaying(false);
     setAudioLoading(false);
     if (clearTrack) {
       setActiveAudioTrack(null);
+      setBgAutoHandoffNotice(false);
       setAudioCurrentTime(0);
       setAudioDuration(0);
     }
@@ -309,13 +406,14 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
 
   // Play a native MP3 stream (works 100% in background on Android, iOS & Desktop!)
   const playBgAudioTrack = useCallback(
-    (track: BackgroundAudioTrack, queueOverride?: BackgroundAudioTrack[]) => {
+    (track: BackgroundAudioTrack, queueOverride?: BackgroundAudioTrack[], isAutoHandoff = false) => {
       onPauseDeviceAudio();
       // Pause YouTube video if currently playing
       shouldBePlayingRef.current = false;
       youtubeKeepAlive.stop();
       setYtPlaying(false);
       setBgResumedNotice(false);
+      setBgAutoHandoffNotice(isAutoHandoff);
       try {
         ytPlayerRef.current?.pauseVideo();
       } catch {
@@ -337,8 +435,8 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
 
       const el = bgAudioRef.current;
       if (el) {
+        el.muted = false;
         el.src = track.streamUrl;
-        el.load();
         el.play().catch(() => {
           setAudioLoading(false);
           setAudioError('Tap Play below to start background MP3 audio.');
@@ -347,6 +445,11 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
     },
     [onPauseDeviceAudio]
   );
+
+  const playBgAudioTrackRef = useRef(playBgAudioTrack);
+  playBgAudioTrackRef.current = playBgAudioTrack;
+  const audioResultsRef = useRef(audioResults);
+  audioResultsRef.current = audioResults;
 
   const toggleBgAudioPlayPause = useCallback(() => {
     const el = bgAudioRef.current;
@@ -661,6 +764,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
   };
 
   const togglePlayPause = useCallback(() => {
+    unlockAudioElement(bgAudioRef.current);
     if (activeAudioTrack) {
       toggleBgAudioPlayPause();
       return;
@@ -685,6 +789,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
       if (bgPlaybackModeRef.current) youtubeKeepAlive.start();
       setAutoplay(true);
       setBgResumedNotice(false);
+      setBgAutoHandoffNotice(false);
       try {
         player?.playVideo();
       } catch {
@@ -762,8 +867,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
       const slot = document.createElement('div');
       slot.style.width = '100%';
       slot.style.height = '100%';
-      hostEl.innerHTML = '';
-      hostEl.appendChild(slot);
+      hostEl.replaceChildren(slot);
 
       try {
         playerInstance = new YT.Player(slot, {
@@ -827,6 +931,10 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
               if (cancelled) return;
               const state = event.data;
               if (state === 1) {
+                if (pauseVerifyTimerRef.current !== null) {
+                  window.clearTimeout(pauseVerifyTimerRef.current);
+                  pauseVerifyTimerRef.current = null;
+                }
                 onPauseDeviceAudioRef.current();
                 const current = selectedItemRef.current;
                 if (current && current.id !== selectedItemIdRef.current) {
@@ -835,6 +943,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                 shouldBePlayingRef.current = true;
                 setYtPlaying(true);
                 setBgResumedNotice(false);
+                setBgAutoHandoffNotice(false);
                 if (bgPlaybackModeRef.current) youtubeKeepAlive.start();
                 return;
               }
@@ -845,39 +954,65 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                 return;
               }
               if (state === 2) {
-                if (
-                  bgPlaybackModeRef.current &&
-                  typeof document !== 'undefined' &&
-                  document.hidden &&
-                  shouldBePlayingRef.current
-                ) {
-                  try {
-                    event.target.playVideo();
-                  } catch {
-                    // ignore
+                if (bgPlaybackModeRef.current && shouldBePlayingRef.current) {
+                  if (pauseVerifyTimerRef.current !== null) {
+                    window.clearTimeout(pauseVerifyTimerRef.current);
                   }
-                  window.setTimeout(() => {
-                    if (!cancelled && shouldBePlayingRef.current && bgPlaybackModeRef.current) {
-                      try {
-                        if (event.target.getPlayerState() === 2) {
-                          event.target.playVideo();
-                        }
-                      } catch {
-                        // ignore
-                      }
+                  // Wait briefly in case visibilitychange fires just after state === 2 on iOS/Android
+                  pauseVerifyTimerRef.current = window.setTimeout(() => {
+                    pauseVerifyTimerRef.current = null;
+                    if (cancelled || !shouldBePlayingRef.current || !bgPlaybackModeRef.current) return;
+                    const isBackgrounded =
+                      typeof document !== 'undefined' &&
+                      (document.hidden || document.visibilityState === 'hidden');
+                    if (!isBackgrounded) {
+                      // User tapped Pause inside the iframe while viewing the app
+                      shouldBePlayingRef.current = false;
+                      youtubeKeepAlive.stop();
+                      setYtPlaying(false);
+                      return;
                     }
-                  }, 180);
-                  window.setTimeout(() => {
-                    if (!cancelled && shouldBePlayingRef.current && bgPlaybackModeRef.current) {
-                      try {
-                        if (event.target.getPlayerState() === 2) {
-                          setBgResumedNotice(true);
-                        }
-                      } catch {
-                        // ignore
-                      }
+
+                    // OS paused YouTube iframe in background: retry playVideo, then seamlessly hand off to pre-matched MP3
+                    try {
+                      event.target.playVideo();
+                    } catch {
+                      // ignore
                     }
-                  }, 650);
+
+                    window.setTimeout(() => {
+                      if (cancelled || !shouldBePlayingRef.current || !bgPlaybackModeRef.current) return;
+                      let stateNow = 2;
+                      try {
+                        stateNow = event.target.getPlayerState();
+                      } catch {
+                        stateNow = 2;
+                      }
+                      if (stateNow === 1 || stateNow === 3) return;
+
+                      const matchedStream = matchedBgStreamRef.current;
+                      if (matchedStream) {
+                        const queue =
+                          audioResultsRef.current.length > 0
+                            ? [matchedStream, ...audioResultsRef.current.filter((t) => t.id !== matchedStream.id)]
+                            : [matchedStream];
+                        playBgAudioTrackRef.current(matchedStream, queue, true);
+                        return;
+                      }
+
+                      const catalogMatch = matchedCatalogTracksRef.current[0];
+                      if (catalogMatch && onPlayCatalogTrackRef.current) {
+                        shouldBePlayingRef.current = false;
+                        youtubeKeepAlive.stop();
+                        setYtPlaying(false);
+                        setBgAutoHandoffNotice(true);
+                        onPlayCatalogTrackRef.current(catalogMatch);
+                        return;
+                      }
+
+                      setBgResumedNotice(true);
+                    }, 420);
+                  }, 140);
                   return;
                 }
                 shouldBePlayingRef.current = false;
@@ -910,8 +1045,10 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
       } catch {
         // ignore
       }
-      if (hostEl) {
-        hostEl.innerHTML = '';
+      try {
+        hostEl.replaceChildren();
+      } catch {
+        // ignore
       }
     };
   }, [hasYouTubeStage, isOnline]);
@@ -1015,7 +1152,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
     };
   }, [acquireWakeLock, activeAudioTrack]);
 
-  // Lock-screen & notification Media Session controls (handles both Background Audio MP3 & YouTube)
+  // Lock-screen & notification Media Session metadata + action handlers (without position-state churn)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return undefined;
 
@@ -1036,17 +1173,6 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
               ],
         });
         navigator.mediaSession.playbackState = audioPlaying ? 'playing' : 'paused';
-        if (
-          'setPositionState' in navigator.mediaSession &&
-          audioDuration > 0 &&
-          audioCurrentTime <= audioDuration
-        ) {
-          navigator.mediaSession.setPositionState({
-            duration: audioDuration,
-            playbackRate: 1,
-            position: audioCurrentTime,
-          });
-        }
         navigator.mediaSession.setActionHandler('play', () => {
           onPauseDeviceAudio();
           bgAudioRef.current?.play().catch(() => {});
@@ -1115,18 +1241,36 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
       // MediaSession partially unsupported
     }
     return undefined;
-  }, [
-    activeAudioTrack,
-    audioPlaying,
-    audioDuration,
-    audioCurrentTime,
-    selectedItem,
-    ytPlaying,
-    onPauseDeviceAudio,
-  ]);
+  }, [activeAudioTrack, audioPlaying, selectedItem, ytPlaying, onPauseDeviceAudio]);
+
+  // Lightweight position-state sync for Background MP3 lock-screen scrubber
+  useEffect(() => {
+    if (
+      !activeAudioTrack ||
+      typeof navigator === 'undefined' ||
+      !('mediaSession' in navigator) ||
+      !('setPositionState' in navigator.mediaSession) ||
+      audioDuration <= 0 ||
+      audioCurrentTime > audioDuration
+    ) {
+      return;
+    }
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: audioDuration,
+        playbackRate: 1,
+        position: audioCurrentTime,
+      });
+    } catch {
+      // ignore
+    }
+  }, [activeAudioTrack, audioDuration, Math.floor(audioCurrentTime)]);
 
   useEffect(() => {
     return () => {
+      if (pauseVerifyTimerRef.current !== null) {
+        window.clearTimeout(pauseVerifyTimerRef.current);
+      }
       youtubeKeepAlive.stop();
     };
   }, []);
@@ -1219,6 +1363,18 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
 
   // One-tap switch from YouTube Video -> Background Audio MP3 or Built-in Track
   const handleSwitchToBackgroundAudio = async () => {
+    // Synchronously unlock native <audio> inside user tap BEFORE any await fetch()
+    unlockAudioElement(bgAudioRef.current);
+
+    if (matchedBgStream) {
+      const queue =
+        audioResults.length > 0
+          ? [matchedBgStream, ...audioResults.filter((t) => t.id !== matchedBgStream.id)]
+          : [matchedBgStream];
+      playBgAudioTrack(matchedBgStream, queue);
+      return;
+    }
+
     // 1) If we already have an MP3 result matching the current query/title, play it immediately
     if (audioResults.length > 0) {
       playBgAudioTrack(audioResults[0], audioResults);
@@ -1228,7 +1384,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
     // 2) Otherwise query /api/audio/search for the current YouTube title first
     const query = (selectedItem?.title || lastSearched || activeTrack.titleEnglish)
       .replace(/\|.*$/, '')
-      .replace(/\(.*?\)/g, '')
+      .replace(/\(.*?\)|\[.*?\]/g, '')
       .trim();
 
     if (query && isOnline) {
@@ -1263,11 +1419,13 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
 
   const handlePlaySearchResult = (video: YouTubeSearchResult) => {
     stopBgAudio(true);
+    unlockAudioElement(bgAudioRef.current);
     onPauseDeviceAudio();
     if (bgPlaybackMode) youtubeKeepAlive.start();
     shouldBePlayingRef.current = true;
     setMiniDismissed(false);
     setBgResumedNotice(false);
+    setBgAutoHandoffNotice(false);
     setAutoplay(true);
 
     const existing = savedItems.find(
@@ -1310,6 +1468,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
     }
 
     stopBgAudio(true);
+    unlockAudioElement(bgAudioRef.current);
 
     const existing = savedItems.find(
       (i) => i.kind === parsed.kind && i.embedId === parsed.embedId
@@ -1319,6 +1478,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
       if (bgPlaybackMode) youtubeKeepAlive.start();
       shouldBePlayingRef.current = true;
       setMiniDismissed(false);
+      setBgAutoHandoffNotice(false);
       setAutoplay(true);
       onSelectItem(existing);
       setUrlInput('');
@@ -1349,6 +1509,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
     if (bgPlaybackMode) youtubeKeepAlive.start();
     shouldBePlayingRef.current = true;
     setMiniDismissed(false);
+    setBgAutoHandoffNotice(false);
     setAutoplay(true);
     onAddItem(newItem);
     setUrlInput('');
@@ -1357,6 +1518,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
 
   const handleSelectSaved = (item: SavedYouTubeItem) => {
     stopBgAudio(true);
+    unlockAudioElement(bgAudioRef.current);
     const shouldStart = autoPlayEnabled;
     if (shouldStart) {
       onPauseDeviceAudio();
@@ -1371,6 +1533,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
     }
     setMiniDismissed(false);
     setBgResumedNotice(false);
+    setBgAutoHandoffNotice(false);
     onSelectItem(item);
     if (selectedItem?.id === item.id && shouldStart) {
       try {
@@ -1519,11 +1682,14 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
     <div
       className={rootVisibilityClass}
       onPointerDownCapture={() => {
-        if (bgPlaybackMode && !activeAudioTrack) youtubeKeepAlive.unlock();
+        if (bgPlaybackMode) {
+          if (!activeAudioTrack) youtubeKeepAlive.unlock();
+          unlockAudioElement(bgAudioRef.current);
+        }
       }}
     >
-      {/* Hidden native <audio> element for true screen-off & app-minimized mobile background play */}
-      <audio ref={bgAudioRef} playsInline preload="auto" className="hidden" />
+      {/* Hidden native <audio> element (sr-only instead of display:none for mobile WebKit reliability) */}
+      <audio ref={bgAudioRef} playsInline preload="auto" className="sr-only" />
 
       {/* Persistent Player Stage */}
       <div className={stageDockClass}>
@@ -1647,6 +1813,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                     ) : (
                       <Radio className="w-3.5 h-3.5" />
                     )}
+                    <span className="sm:hidden">BG MP3</span>
                     <span className="hidden sm:inline">Play Background MP3</span>
                   </button>
                 )}
@@ -1748,7 +1915,10 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
           <div className={videoBoxClass}>
             {activeAudioTrack ? (
               isMiniOnDesktop && isMiniOnMobile ? (
-                <div className="w-14 h-14 rounded-xl bg-[var(--sv-surface-alt)] border border-[var(--sv-border)] flex items-center justify-center overflow-hidden">
+                <div
+                  key="bg-audio-mini"
+                  className="w-14 h-14 rounded-xl bg-[var(--sv-surface-alt)] border border-[var(--sv-border)] flex items-center justify-center overflow-hidden"
+                >
                   {activeAudioTrack.artworkUrl ? (
                     <img
                       src={activeAudioTrack.artworkUrl}
@@ -1760,7 +1930,10 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4">
+                <div
+                  key="bg-audio-full"
+                  className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4"
+                >
                   <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] shrink-0 overflow-hidden flex items-center justify-center">
                     {activeAudioTrack.artworkUrl ? (
                       <img
@@ -1812,13 +1985,17 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                 </div>
               )
             ) : !isOnline ? (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
+              <div
+                key="yt-offline"
+                className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center"
+              >
                 <WifiOff className="w-6 h-6 text-[var(--sv-accent)] mb-1.5" />
                 <p className="text-xs font-medium text-[var(--sv-text-strong)]">Offline</p>
               </div>
             ) : selectedItem ? (
               apiFallbackUrl ? (
                 <iframe
+                  key="yt-fallback"
                   src={apiFallbackUrl}
                   title={selectedItem.title || 'YouTube bhajan player'}
                   className="w-full h-full border-0"
@@ -1828,13 +2005,17 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                 />
               ) : (
                 <div
+                  key="yt-player-host"
                   ref={playerHostRef}
                   id="sanatan-vani-yt-player-host"
                   className="w-full h-full"
                 />
               )
             ) : (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
+              <div
+                key="yt-empty"
+                className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center"
+              >
                 <Youtube className="w-10 h-10 text-[var(--sv-gold)] opacity-80 mb-3" />
                 <p className="text-sm font-semibold text-[var(--sv-text-strong)]">
                   Search YouTube or Background Audio (MP3) below
@@ -1940,10 +2121,14 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
 
         <div className={fullFooterClass}>
           <div className="min-w-0 flex-1">
-            {bgResumedNotice && !activeAudioTrack ? (
+            {bgAutoHandoffNotice && activeAudioTrack ? (
+              <span className="text-[var(--sv-success)] block">
+                Kept playing via Background MP3 while app was minimized (tap &ldquo;Back to Video&rdquo; anytime to return to YouTube).
+              </span>
+            ) : bgResumedNotice && !activeAudioTrack ? (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[var(--sv-gold)]">
-                  Mobile browsers block YouTube video iframes when the app is minimized. Switch to Background MP3 or a built-in track for screen-off play:
+                  Mobile OS paused the YouTube video iframe in background. Tap to play matching Background MP3 or built-in track:
                 </span>
                 <button
                   type="button"
@@ -1961,7 +2146,9 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
               </span>
             ) : (
               <span>
-                YouTube plays across Lyrics, Index &amp; desktop tabs. For minimized phone &amp; screen-off play, use <strong>Background Audio (MP3)</strong> or tracks 01–69.
+                {matchedBgStream
+                  ? 'Background MP3 stream ready — automatically takes over if your phone pauses YouTube video when minimized.'
+                  : 'YouTube plays across Lyrics, Index & desktop tabs. For minimized phone & screen-off play, use Background MP3 or tracks 01–69.'}
               </span>
             )}
           </div>

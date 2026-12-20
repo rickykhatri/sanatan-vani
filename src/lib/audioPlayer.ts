@@ -9,6 +9,8 @@
  *    in mobile WebViews by parsing WAV PCM directly when needed.
  */
 
+import { getSilentWavDataUrl, unlockAudioElement } from './youtubeKeepAlive';
+
 export interface AudioPlayerCallbacks {
   onTimeUpdate: (currentTime: number) => void;
   onDurationChange: (duration: number) => void;
@@ -120,13 +122,79 @@ export class RamayanAudioPlayer {
   private tickTimer: number | null = null;
   private callbacks: AudioPlayerCallbacks;
 
-  // Fallback HTMLAudioElement if AudioContext cannot be created
+  // Fallback HTMLAudioElement if AudioContext cannot be created or for native MP3 playback
   private fallbackAudio: HTMLAudioElement | null = null;
   private fallbackUrl: string | null = null;
   private usingFallback = false;
 
+  // Dedicated background keep-alive <audio> so mobile Safari/Chrome don't suspend AudioContext
+  private keepAliveEl: HTMLAudioElement | null = null;
+  private visibilityListener: (() => void) | null = null;
+
   constructor(callbacks: AudioPlayerCallbacks) {
     this.callbacks = callbacks;
+    if (typeof document !== 'undefined') {
+      this.visibilityListener = () => {
+        if (this.isPlaying && !this.usingFallback && this.ctx && this.ctx.state !== 'running') {
+          this.ctx.resume().catch(() => {});
+        }
+      };
+      document.addEventListener('visibilitychange', this.visibilityListener);
+    }
+  }
+
+  private ensureKeepAlive(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (!this.keepAliveEl) {
+      const el = new Audio(getSilentWavDataUrl());
+      el.loop = true;
+      el.preload = 'auto';
+      el.volume = 0.01;
+      el.setAttribute('playsinline', '');
+      this.keepAliveEl = el;
+    }
+    return this.keepAliveEl;
+  }
+
+  private startKeepAlive(): void {
+    const el = this.ensureKeepAlive();
+    if (el && el.paused) {
+      el.play().catch(() => {});
+    }
+  }
+
+  private stopKeepAlive(): void {
+    if (this.keepAliveEl && !this.keepAliveEl.paused) {
+      this.keepAliveEl.pause();
+    }
+  }
+
+  private ensureFallbackAudio(): HTMLAudioElement {
+    if (!this.fallbackAudio) {
+      const el = new Audio();
+      el.setAttribute('playsinline', '');
+      el.addEventListener('timeupdate', () => this.callbacks.onTimeUpdate(el.currentTime));
+      el.addEventListener('loadedmetadata', () => {
+        if (Number.isFinite(el.duration) && el.duration > 0) {
+          this.callbacks.onDurationChange(el.duration);
+        }
+      });
+      el.addEventListener('play', () => {
+        this.isPlaying = true;
+        this.callbacks.onPlayingChange(true);
+      });
+      el.addEventListener('pause', () => {
+        this.isPlaying = false;
+        this.callbacks.onPlayingChange(false);
+      });
+      el.addEventListener('ended', () => {
+        this.isPlaying = false;
+        this.callbacks.onPlayingChange(false);
+        this.callbacks.onEnded();
+      });
+      this.fallbackAudio = el;
+    }
+    return this.fallbackAudio;
   }
 
   private ensureContext(): AudioContext | null {
@@ -138,6 +206,11 @@ export class RamayanAudioPlayer {
 
     if (!this.ctx) {
       this.ctx = new AudioCtx();
+      this.ctx.addEventListener?.('statechange', () => {
+        if (this.isPlaying && !this.usingFallback && this.ctx && this.ctx.state !== 'running') {
+          this.ctx.resume().catch(() => {});
+        }
+      });
       this.gainNode = this.ctx.createGain();
       this.gainNode.gain.value = this.volume;
       this.gainNode.connect(this.ctx.destination);
@@ -165,6 +238,9 @@ export class RamayanAudioPlayer {
         // ignore
       }
     }
+    // Synchronously unlock both HTMLAudioElements inside user gesture
+    unlockAudioElement(this.ensureKeepAlive());
+    unlockAudioElement(this.ensureFallbackAudio());
   }
 
   public getLoadedKey(): string | null {
@@ -223,6 +299,30 @@ export class RamayanAudioPlayer {
     this.offsetSec = 0;
     this.loadedKey = key;
 
+    // For standard MP3 files, prefer native HTMLAudioElement first for rock-solid OS background playback
+    const isMp3 = blob.type.includes('mpeg') || blob.type.includes('mp3');
+    if (isMp3) {
+      try {
+        this.stopKeepAlive();
+        this.usingFallback = true;
+        this.buffer = null;
+        const el = this.ensureFallbackAudio();
+        if (this.fallbackUrl) {
+          URL.revokeObjectURL(this.fallbackUrl);
+        }
+        const url = URL.createObjectURL(blob);
+        this.fallbackUrl = url;
+        el.src = url;
+        el.volume = this.volume;
+        el.playbackRate = this.playbackRate;
+        await el.play();
+        return;
+      } catch {
+        // Fall through to Web Audio decoding if HTMLAudioElement fails
+        this.usingFallback = false;
+      }
+    }
+
     const ctx = this.ensureContext();
     if (ctx) {
       if (ctx.state === 'suspended') {
@@ -259,42 +359,20 @@ export class RamayanAudioPlayer {
     }
 
     // Fallback to HTMLAudioElement if Web Audio failed or unavailable
+    this.stopKeepAlive();
     this.usingFallback = true;
     this.buffer = null;
-    if (!this.fallbackAudio) {
-      const el = new Audio();
-      el.setAttribute('playsinline', '');
-      el.addEventListener('timeupdate', () => this.callbacks.onTimeUpdate(el.currentTime));
-      el.addEventListener('loadedmetadata', () => {
-        if (Number.isFinite(el.duration) && el.duration > 0) {
-          this.callbacks.onDurationChange(el.duration);
-        }
-      });
-      el.addEventListener('play', () => {
-        this.isPlaying = true;
-        this.callbacks.onPlayingChange(true);
-      });
-      el.addEventListener('pause', () => {
-        this.isPlaying = false;
-        this.callbacks.onPlayingChange(false);
-      });
-      el.addEventListener('ended', () => {
-        this.isPlaying = false;
-        this.callbacks.onPlayingChange(false);
-        this.callbacks.onEnded();
-      });
-      this.fallbackAudio = el;
-    }
+    const el = this.ensureFallbackAudio();
 
     if (this.fallbackUrl) {
       URL.revokeObjectURL(this.fallbackUrl);
     }
     const url = URL.createObjectURL(blob);
     this.fallbackUrl = url;
-    this.fallbackAudio.src = url;
-    this.fallbackAudio.volume = this.volume;
-    this.fallbackAudio.playbackRate = this.playbackRate;
-    await this.fallbackAudio.play();
+    el.src = url;
+    el.volume = this.volume;
+    el.playbackRate = this.playbackRate;
+    await el.play();
   }
 
   public resume(): void {
@@ -321,6 +399,7 @@ export class RamayanAudioPlayer {
     if (!this.isPlaying) return;
     this.offsetSec = this.getCurrentTime();
     this.stopSourceOnly();
+    this.stopKeepAlive();
     this.isPlaying = false;
     this.callbacks.onPlayingChange(false);
     this.callbacks.onTimeUpdate(this.offsetSec);
@@ -346,6 +425,7 @@ export class RamayanAudioPlayer {
 
   public stop(): void {
     this.stopSourceOnly();
+    this.stopKeepAlive();
     if (this.fallbackAudio) {
       this.fallbackAudio.pause();
       this.fallbackAudio.currentTime = 0;
@@ -358,6 +438,15 @@ export class RamayanAudioPlayer {
 
   public destroy(): void {
     this.stop();
+    if (this.visibilityListener && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.visibilityListener);
+      this.visibilityListener = null;
+    }
+    if (this.keepAliveEl) {
+      this.keepAliveEl.pause();
+      this.keepAliveEl.removeAttribute('src');
+      this.keepAliveEl = null;
+    }
     if (this.fallbackUrl) {
       URL.revokeObjectURL(this.fallbackUrl);
       this.fallbackUrl = null;
@@ -386,12 +475,14 @@ export class RamayanAudioPlayer {
     this.startedAtCtxTime = ctx.currentTime;
     this.source = src;
     this.isPlaying = true;
+    this.startKeepAlive();
     this.callbacks.onPlayingChange(true);
 
     src.onended = () => {
       if (this.source !== src) return;
       this.source = null;
       this.clearTickTimer();
+      this.stopKeepAlive();
       this.isPlaying = false;
       this.offsetSec = 0;
       this.callbacks.onPlayingChange(false);
