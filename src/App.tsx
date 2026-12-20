@@ -100,6 +100,9 @@ export default function App() {
     return [];
   });
   const [selectedYouTubeId, setSelectedYouTubeId] = useState<string | null>(null);
+  const [youtubePlaying, setYoutubePlaying] = useState(false);
+  const [bgAudioActive, setBgAudioActive] = useState(false);
+  const [pauseYouTubeSignal, setPauseYouTubeSignal] = useState(0);
 
   useEffect(() => {
     try {
@@ -918,6 +921,9 @@ export default function App() {
       if (!isPoweredOn) return;
       const effectiveStyle = styleOverride ?? playbackStyle;
 
+      setPauseYouTubeSignal((n) => n + 1);
+      setYoutubePlaying(false);
+
       // Unlock AudioContexts synchronously while still inside user gesture call stack
       playerRef.current?.unlock();
       if (effectiveStyle !== 'recite') {
@@ -1150,6 +1156,7 @@ export default function App() {
   // Android lock screen & notification media controls (Media Session API)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (youtubePlaying) return;
     const kanda = getKandaById(activeTrack.kanda);
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -1189,7 +1196,7 @@ export default function App() {
     } catch {
       // MediaSession partially unsupported
     }
-  }, [activeTrack, activeIndex, selectedVoice, playbackStyle, goToIndex, loadAndPlayTrack, stopSpeech]);
+  }, [activeTrack, activeIndex, selectedVoice, playbackStyle, youtubePlaying, goToIndex, loadAndPlayTrack, stopSpeech]);
 
   const handleTogglePower = () => {
     if (isPoweredOn) {
@@ -1224,6 +1231,9 @@ export default function App() {
       }
       return;
     }
+
+    setPauseYouTubeSignal((n) => n + 1);
+    setYoutubePlaying(false);
 
     if (playbackStyle === 'melody') {
       const maxD = duration > 0 ? duration : activeTrack.durationSec;
@@ -1328,11 +1338,8 @@ export default function App() {
       loadAndPlayTrack(track, selectedVoice, 'song');
     }
 
-    if (window.innerWidth < 1024) {
-      setMobileTab('lyrics');
-    } else {
-      setDesktopTab('lyrics');
-    }
+    setDesktopTab('lyrics');
+    setMobileTab('lyrics');
   };
 
   const handleSeek = (time: number) => {
@@ -1666,10 +1673,11 @@ export default function App() {
     if (idx !== -1) {
       setIsPoweredOn(true);
       goToIndex(idx, true);
+      setDesktopTab('lyrics');
       if (window.innerWidth < 1024) {
         setMobileTab('device');
       } else {
-        setDesktopTab('lyrics');
+        setMobileTab('lyrics');
       }
     }
   };
@@ -1767,15 +1775,20 @@ export default function App() {
         devotionalAudio.playTempleBell(0.18 * Math.max(0.25, volume));
       } else if (e.key === '1') {
         setDesktopTab('lyrics');
+        setMobileTab('lyrics');
       } else if (e.key === '2') {
         setDesktopTab('index');
+        setMobileTab('index');
       } else if (e.key === '3') {
         setDesktopTab('youtube');
+        setMobileTab('youtube');
       } else if (e.key === '4') {
         setDesktopTab('offline');
+        setMobileTab('offline');
       } else if (e.key === '/') {
         e.preventDefault();
         setDesktopTab('index');
+        setMobileTab('index');
         window.setTimeout(() => searchInputRef.current?.focus(), 60);
       } else if (e.key === '?') {
         setShowShortcuts((v) => !v);
@@ -1827,7 +1840,10 @@ export default function App() {
               <button
                 key={nav.id}
                 type="button"
-                onClick={() => setDesktopTab(nav.id)}
+                onClick={() => {
+                  setDesktopTab(nav.id);
+                  setMobileTab(nav.id);
+                }}
                 className={`relative whitespace-nowrap shrink-0 h-[58px] inline-flex items-center border-b-2 transition-colors cursor-pointer ${
                   desktopTab === nav.id
                     ? 'border-[var(--sv-accent)] text-[var(--sv-text-strong)]'
@@ -1951,64 +1967,103 @@ export default function App() {
           </div>
         )}
 
-        {/* Desktop 2-Column Console Layout */}
-        <div className="hidden lg:grid lg:grid-cols-12 lg:gap-8 items-start">
-          <div className="lg:col-span-5 sticky top-20">
+        {/* Unified Responsive Console Layout (keeps YouTube mounted across all tabs) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 lg:gap-8 items-start">
+          <div
+            className={
+              mobileTab === 'device'
+                ? 'max-w-md mx-auto w-full lg:max-w-none lg:col-span-5 lg:sticky lg:top-20'
+                : 'hidden lg:block lg:col-span-5 lg:sticky lg:top-20'
+            }
+          >
             <BoltiDevice {...deviceProps} />
           </div>
 
           <div className="lg:col-span-7 min-w-0">
-            {desktopTab === 'lyrics' && (
-              <LyricsPanel
-                track={activeTrack}
-                prevTrack={prevTrack}
-                nextTrack={nextTrack}
-                isPlaying={isPlaying}
-                currentTime={currentTime}
-                duration={duration}
-                isSavedOffline={offlineTrackIdsForVoice.has(activeTrack.id)}
-                savedSizeBytes={activeOfflineMeta?.sizeBytes ?? 0}
-                isDownloading={downloadingTrackIds.has(activeTrack.id)}
-                isBookmarked={bookmarkedIds.has(activeTrack.id)}
-                errorMessage={errorMessage}
-                playbackStyle={playbackStyle}
-                musicMix={musicMix}
-                onPlayTrack={handleTogglePlay}
-                onPlayAsSong={() => handlePlayAsSong(activeTrack)}
-                onPrev={() => goToIndex(activeIndex - 1, true)}
-                onNext={() => goToIndex(activeIndex + 1, true)}
-                onSeek={handleSeek}
-                onPlaybackStyleChange={handlePlaybackStyleChange}
-                onMusicMixChange={setMusicMix}
-                onSaveOffline={() => handleDownloadSingle(activeTrack)}
-                onRemoveOffline={() => handleRemoveOffline(activeTrack.id)}
-                onExportWav={() => handleExportWav(activeTrack)}
-                onToggleBookmark={() => handleToggleBookmark(activeTrack.id)}
-                onUseBrowserSpeech={() => playWithBrowserSpeech(activeTrack)}
-              />
-            )}
+            <div className={mobileTab === 'device' ? 'hidden lg:block' : 'block'}>
+              {desktopTab === 'lyrics' && (
+                <LyricsPanel
+                  track={activeTrack}
+                  prevTrack={prevTrack}
+                  nextTrack={nextTrack}
+                  isPlaying={isPlaying}
+                  currentTime={currentTime}
+                  duration={duration}
+                  isSavedOffline={offlineTrackIdsForVoice.has(activeTrack.id)}
+                  savedSizeBytes={activeOfflineMeta?.sizeBytes ?? 0}
+                  isDownloading={downloadingTrackIds.has(activeTrack.id)}
+                  isBookmarked={bookmarkedIds.has(activeTrack.id)}
+                  errorMessage={errorMessage}
+                  playbackStyle={playbackStyle}
+                  musicMix={musicMix}
+                  onPlayTrack={handleTogglePlay}
+                  onPlayAsSong={() => handlePlayAsSong(activeTrack)}
+                  onPrev={() => goToIndex(activeIndex - 1, true)}
+                  onNext={() => goToIndex(activeIndex + 1, true)}
+                  onSeek={handleSeek}
+                  onPlaybackStyleChange={handlePlaybackStyleChange}
+                  onMusicMixChange={setMusicMix}
+                  onSaveOffline={() => handleDownloadSingle(activeTrack)}
+                  onRemoveOffline={() => handleRemoveOffline(activeTrack.id)}
+                  onExportWav={() => handleExportWav(activeTrack)}
+                  onToggleBookmark={() => handleToggleBookmark(activeTrack.id)}
+                  onUseBrowserSpeech={() => playWithBrowserSpeech(activeTrack)}
+                />
+              )}
 
-            {desktopTab === 'index' && (
-              <LibraryPanel
-                tracks={RAMAYAN_TRACKS}
-                activeTrackId={activeTrack.id}
-                isPlaying={isPlaying}
-                offlineTrackIds={offlineTrackIdsForVoice}
-                serverCachedIds={serverCachedIdsForVoice}
-                serverCooldownSec={serverCooldownSec}
-                downloadingTrackIds={downloadingTrackIds}
-                bookmarkedIds={bookmarkedIds}
-                searchInputRef={searchInputRef}
-                onSelectTrack={handleSelectTrackFromList}
-                onPlayAsSong={handlePlayAsSong}
-                onDownloadTrack={handleDownloadSingle}
-              />
-            )}
+              {desktopTab === 'index' && (
+                <LibraryPanel
+                  tracks={RAMAYAN_TRACKS}
+                  activeTrackId={activeTrack.id}
+                  isPlaying={isPlaying}
+                  offlineTrackIds={offlineTrackIdsForVoice}
+                  serverCachedIds={serverCachedIdsForVoice}
+                  serverCooldownSec={serverCooldownSec}
+                  downloadingTrackIds={downloadingTrackIds}
+                  bookmarkedIds={bookmarkedIds}
+                  searchInputRef={searchInputRef}
+                  onSelectTrack={handleSelectTrackFromList}
+                  onPlayAsSong={handlePlayAsSong}
+                  onDownloadTrack={handleDownloadSingle}
+                />
+              )}
 
-            {desktopTab === 'youtube' && (
+              {desktopTab === 'offline' && (
+                <OfflineVaultPanel
+                  tracks={RAMAYAN_TRACKS}
+                  offlineMetaList={offlineMetaList}
+                  selectedVoice={selectedVoice}
+                  isOnline={isOnline}
+                  batchState={batchState}
+                  errorMessage={errorMessage}
+                  serverCachedIds={serverCachedIdsForVoice}
+                  serverCooldownSec={serverCooldownSec}
+                  autoSyncEnabled={autoSyncEnabled}
+                  autoSyncStatus={autoSyncStatus}
+                  onVoiceChange={handleVoiceChange}
+                  onDownloadTracks={handleBatchDownload}
+                  onCancelBatch={handleCancelBatch}
+                  onClearCache={handleClearCache}
+                  onRefreshQuota={refreshServerCacheStatus}
+                  onImportAudioFiles={handleImportAudioFiles}
+                  onDownloadFreeTracks={handleDownloadFreeTracks}
+                  onToggleAutoSync={handleToggleAutoSync}
+                  onSyncNow={handleTriggerSyncNow}
+                  onPauseAutoSync={handlePauseAutoSync}
+                />
+              )}
+            </div>
+
+            {(desktopTab === 'youtube' ||
+              mobileTab === 'youtube' ||
+              Boolean(selectedYouTubeId) ||
+              bgAudioActive) && (
               <YouTubePanel
                 activeTrack={activeTrack}
                 isOnline={isOnline}
+                desktopActive={desktopTab === 'youtube'}
+                mobileActive={mobileTab === 'youtube'}
+                pauseSignal={pauseYouTubeSignal}
                 savedItems={youtubeItems}
                 selectedItemId={selectedYouTubeId}
                 onAddItem={(item) => {
@@ -2021,134 +2076,24 @@ export default function App() {
                   if (selectedYouTubeId === id) setSelectedYouTubeId(null);
                 }}
                 onPauseDeviceAudio={stopAllPlayback}
-              />
-            )}
-
-            {desktopTab === 'offline' && (
-              <OfflineVaultPanel
-                tracks={RAMAYAN_TRACKS}
-                offlineMetaList={offlineMetaList}
-                selectedVoice={selectedVoice}
-                isOnline={isOnline}
-                batchState={batchState}
-                errorMessage={errorMessage}
-                serverCachedIds={serverCachedIdsForVoice}
-                serverCooldownSec={serverCooldownSec}
-                autoSyncEnabled={autoSyncEnabled}
-                autoSyncStatus={autoSyncStatus}
-                onVoiceChange={handleVoiceChange}
-                onDownloadTracks={handleBatchDownload}
-                onCancelBatch={handleCancelBatch}
-                onClearCache={handleClearCache}
-                onRefreshQuota={refreshServerCacheStatus}
-                onImportAudioFiles={handleImportAudioFiles}
-                onDownloadFreeTracks={handleDownloadFreeTracks}
-                onToggleAutoSync={handleToggleAutoSync}
-                onSyncNow={handleTriggerSyncNow}
-                onPauseAutoSync={handlePauseAutoSync}
+                onPlayCatalogTrack={(track) => {
+                  const idx = RAMAYAN_TRACKS.findIndex((t) => t.id === track.id);
+                  if (idx !== -1) {
+                    setIsPoweredOn(true);
+                    goToIndex(idx, true, 'song');
+                  }
+                }}
+                onOpenYouTubeTab={() => {
+                  setDesktopTab('youtube');
+                  setMobileTab('youtube');
+                }}
+                onPlayingChange={setYoutubePlaying}
+                onBackgroundAudioActiveChange={setBgAudioActive}
               />
             )}
           </div>
         </div>
 
-        {/* Mobile Android-Style Single-Column Touch Layout */}
-        <div className="lg:hidden">
-          {mobileTab === 'device' && (
-            <div className="max-w-md mx-auto">
-              <BoltiDevice {...deviceProps} />
-            </div>
-          )}
-
-          {mobileTab === 'lyrics' && (
-            <LyricsPanel
-              track={activeTrack}
-              prevTrack={prevTrack}
-              nextTrack={nextTrack}
-              isPlaying={isPlaying}
-              currentTime={currentTime}
-              duration={duration}
-              isSavedOffline={offlineTrackIdsForVoice.has(activeTrack.id)}
-              savedSizeBytes={activeOfflineMeta?.sizeBytes ?? 0}
-              isDownloading={downloadingTrackIds.has(activeTrack.id)}
-              isBookmarked={bookmarkedIds.has(activeTrack.id)}
-              errorMessage={errorMessage}
-              playbackStyle={playbackStyle}
-              musicMix={musicMix}
-              onPlayTrack={handleTogglePlay}
-              onPlayAsSong={() => handlePlayAsSong(activeTrack)}
-              onPrev={() => goToIndex(activeIndex - 1, true)}
-              onNext={() => goToIndex(activeIndex + 1, true)}
-              onSeek={handleSeek}
-              onPlaybackStyleChange={handlePlaybackStyleChange}
-              onMusicMixChange={setMusicMix}
-              onSaveOffline={() => handleDownloadSingle(activeTrack)}
-              onRemoveOffline={() => handleRemoveOffline(activeTrack.id)}
-              onExportWav={() => handleExportWav(activeTrack)}
-              onToggleBookmark={() => handleToggleBookmark(activeTrack.id)}
-              onUseBrowserSpeech={() => playWithBrowserSpeech(activeTrack)}
-            />
-          )}
-
-          {mobileTab === 'index' && (
-            <LibraryPanel
-              tracks={RAMAYAN_TRACKS}
-              activeTrackId={activeTrack.id}
-              isPlaying={isPlaying}
-              offlineTrackIds={offlineTrackIdsForVoice}
-              serverCachedIds={serverCachedIdsForVoice}
-              serverCooldownSec={serverCooldownSec}
-              downloadingTrackIds={downloadingTrackIds}
-              bookmarkedIds={bookmarkedIds}
-              onSelectTrack={handleSelectTrackFromList}
-              onPlayAsSong={handlePlayAsSong}
-              onDownloadTrack={handleDownloadSingle}
-            />
-          )}
-
-          {mobileTab === 'youtube' && (
-            <YouTubePanel
-              activeTrack={activeTrack}
-              isOnline={isOnline}
-              savedItems={youtubeItems}
-              selectedItemId={selectedYouTubeId}
-              onAddItem={(item) => {
-                setYoutubeItems((prev) => [item, ...prev]);
-                setSelectedYouTubeId(item.id);
-              }}
-              onSelectItem={(item) => setSelectedYouTubeId(item.id)}
-              onDeleteItem={(id) => {
-                setYoutubeItems((prev) => prev.filter((item) => item.id !== id));
-                if (selectedYouTubeId === id) setSelectedYouTubeId(null);
-              }}
-              onPauseDeviceAudio={stopAllPlayback}
-            />
-          )}
-
-          {mobileTab === 'offline' && (
-            <OfflineVaultPanel
-              tracks={RAMAYAN_TRACKS}
-              offlineMetaList={offlineMetaList}
-              selectedVoice={selectedVoice}
-              isOnline={isOnline}
-              batchState={batchState}
-              errorMessage={errorMessage}
-              serverCachedIds={serverCachedIdsForVoice}
-              serverCooldownSec={serverCooldownSec}
-              autoSyncEnabled={autoSyncEnabled}
-              autoSyncStatus={autoSyncStatus}
-              onVoiceChange={handleVoiceChange}
-              onDownloadTracks={handleBatchDownload}
-              onCancelBatch={handleCancelBatch}
-              onClearCache={handleClearCache}
-              onRefreshQuota={refreshServerCacheStatus}
-              onImportAudioFiles={handleImportAudioFiles}
-              onDownloadFreeTracks={handleDownloadFreeTracks}
-              onToggleAutoSync={handleToggleAutoSync}
-              onSyncNow={handleTriggerSyncNow}
-              onPauseAutoSync={handlePauseAutoSync}
-            />
-          )}
-        </div>
         {/* Clean App & Developer Footer */}
         <footer className="mt-12 pt-6 border-t border-[var(--sv-border-subtle)] text-center text-xs text-[var(--sv-text-subtle)]">
           <span className="font-display text-[var(--sv-gold)] tracking-[0.08em]">Sanatan Vani</span>
@@ -2178,7 +2123,12 @@ export default function App() {
             <button
               key={tab.id}
               type="button"
-              onClick={() => setMobileTab(tab.id)}
+              onClick={() => {
+                setMobileTab(tab.id);
+                if (tab.id !== 'device') {
+                  setDesktopTab(tab.id);
+                }
+              }}
               className={`relative h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
                 active ? 'text-[var(--sv-accent)]' : 'text-[var(--sv-text-muted)]'
               }`}

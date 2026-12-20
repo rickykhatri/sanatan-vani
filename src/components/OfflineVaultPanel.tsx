@@ -501,7 +501,7 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
 
       {/* Download by Granth / Puran */}
       <div className="sv-panel rounded-[22px] overflow-hidden">
-        <div className="px-5 py-4 border-b border-[var(--sv-border-subtle)] flex items-center gap-2 text-sm font-semibold text-[var(--sv-gold)]">
+        <div className="px-5 py-4 border-b border-[var(--sv-border-subtle)] flex items-center gap-2 font-display text-sm tracking-wide font-semibold text-[var(--sv-gold)]">
           <HardDrive className="w-4 h-4" />
           <span>Save by Scripture / Puran</span>
         </div>

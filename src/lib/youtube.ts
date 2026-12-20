@@ -101,7 +101,8 @@ export function parseYouTubeInput(
 }
 
 /**
- * Builds a strict, privacy-enhanced YouTube embed URL from a validated item.
+ * Builds a strict YouTube embed URL with IFrame JS API enabled so Sanatan Vani
+ * can control play/pause, MediaSession, and background playback recovery.
  */
 export function buildYouTubeEmbedUrl(
   kind: YouTubeEmbedKind,
@@ -109,11 +110,16 @@ export function buildYouTubeEmbedUrl(
   autoplay = false
 ): string | null {
   const auto = autoplay ? '1' : '0';
+  const originParam =
+    typeof window !== 'undefined' && window.location?.origin
+      ? `&origin=${encodeURIComponent(window.location.origin)}`
+      : '';
+
   if (kind === 'video' && VIDEO_ID_RE.test(embedId)) {
-    return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(embedId)}?rel=0&modestbranding=1&autoplay=${auto}`;
+    return `https://www.youtube.com/embed/${encodeURIComponent(embedId)}?enablejsapi=1&playsinline=1&rel=0&modestbranding=1&autoplay=${auto}${originParam}`;
   }
   if (kind === 'playlist' && PLAYLIST_ID_RE.test(embedId)) {
-    return `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(embedId)}&rel=0&modestbranding=1&autoplay=${auto}`;
+    return `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(embedId)}&enablejsapi=1&playsinline=1&rel=0&modestbranding=1&autoplay=${auto}${originParam}`;
   }
   return null;
 }
@@ -121,3 +127,118 @@ export function buildYouTubeEmbedUrl(
 export function buildYouTubeSearchUrl(query: string): string {
   return `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
 }
+
+export interface YTPlayerInstance {
+  playVideo: () => void;
+  pauseVideo: () => void;
+  stopVideo: () => void;
+  seekTo?: (seconds: number, allowSeekAhead?: boolean) => void;
+  loadVideoById?: (videoId: string) => void;
+  cueVideoById?: (videoId: string) => void;
+  loadPlaylist?: (playlist: { list: string; listType: 'playlist'; index?: number }) => void;
+  cuePlaylist?: (playlist: { list: string; listType: 'playlist'; index?: number }) => void;
+  getPlayerState: () => number;
+  getVideoData?: () => { title?: string; author?: string; video_id?: string };
+  destroy: () => void;
+}
+
+export interface YTGlobalNamespace {
+  Player: new (
+    elementOrId: string | HTMLElement,
+    options: {
+      width?: string | number;
+      height?: string | number;
+      videoId?: string;
+      playerVars?: {
+        autoplay?: 0 | 1;
+        playsinline?: 0 | 1;
+        rel?: 0 | 1;
+        modestbranding?: 0 | 1;
+        enablejsapi?: 0 | 1;
+        origin?: string;
+        listType?: 'playlist';
+        list?: string;
+      };
+      events?: {
+        onReady?: (event: { target: YTPlayerInstance }) => void;
+        onStateChange?: (event: { target: YTPlayerInstance; data: number }) => void;
+        onError?: (event: { target: YTPlayerInstance; data: number }) => void;
+      };
+    }
+  ) => YTPlayerInstance;
+  PlayerState?: {
+    UNSTARTED: number;
+    ENDED: number;
+    PLAYING: number;
+    PAUSED: number;
+    BUFFERING: number;
+    CUED: number;
+  };
+}
+
+declare global {
+  interface Window {
+    YT?: YTGlobalNamespace;
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+let ytApiPromise: Promise<YTGlobalNamespace | null> | null = null;
+
+/**
+ * Loads YouTube's official IFrame Player API once on the client.
+ */
+export function ensureYouTubeIframeApi(): Promise<YTGlobalNamespace | null> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.resolve(null);
+  }
+  if (window.YT?.Player) {
+    return Promise.resolve(window.YT);
+  }
+  if (ytApiPromise) {
+    return ytApiPromise;
+  }
+
+  ytApiPromise = new Promise((resolve) => {
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src="https://www.youtube.com/iframe_api"]'
+    );
+
+    const prevReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      try {
+        prevReady?.();
+      } catch {
+        // ignore
+      }
+      resolve(window.YT ?? null);
+    };
+
+    if (!existingScript) {
+      const script = document.createElement('script');
+      script.src = 'https://www.youtube.com/iframe_api';
+      script.async = true;
+      script.onerror = () => {
+        ytApiPromise = null;
+        resolve(null);
+      };
+      document.head.appendChild(script);
+    }
+
+    // Fallback poll in case callback fired before hook attached
+    const checkTimer = window.setInterval(() => {
+      if (window.YT?.Player) {
+        window.clearInterval(checkTimer);
+        resolve(window.YT);
+      }
+    }, 150);
+
+    window.setTimeout(() => {
+      window.clearInterval(checkTimer);
+      resolve(window.YT ?? null);
+    }, 10000);
+  });
+
+  return ytApiPromise;
+}
+

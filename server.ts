@@ -631,6 +631,130 @@ async function startServer() {
     }
   });
 
+  // Direct MP3 / audio-only devotional stream search (Audius + Internet Archive)
+  // Enables true background & screen-off playback on mobile browsers via native <audio>
+  interface BackgroundAudioTrack {
+    id: string;
+    title: string;
+    artist: string;
+    durationSec: number;
+    streamUrl: string;
+    source: 'audius' | 'archive';
+    artworkUrl?: string;
+  }
+  const bgAudioSearchCache = new Map<string, { ts: number; results: BackgroundAudioTrack[] }>();
+
+  app.get('/api/audio/search', async (req, res) => {
+    try {
+      const rawQ = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (!rawQ || rawQ.length > 120) {
+        res.status(400).json({ error: 'Please enter a valid search query.' });
+        return;
+      }
+
+      const cacheKey = rawQ.toLowerCase();
+      const cached = bgAudioSearchCache.get(cacheKey);
+      if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
+        res.json({ results: cached.results });
+        return;
+      }
+
+      const audiusPromise = (async (): Promise<BackgroundAudioTrack[]> => {
+        try {
+          const r = await fetch(
+            `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(rawQ)}&limit=8`,
+            { signal: AbortSignal.timeout(4500) }
+          );
+          if (!r.ok) return [];
+          const json = (await r.json()) as {
+            data?: Array<{
+              id?: string;
+              title?: string;
+              duration?: number;
+              user?: { name?: string };
+              artwork?: { '150x150'?: string; '480x480'?: string };
+            }>;
+          };
+          return (json.data ?? [])
+            .filter((t) => typeof t.id === 'string' && typeof t.title === 'string' && t.title.trim())
+            .map((t) => ({
+              id: `audius-${t.id}`,
+              title: (t.title ?? '').trim(),
+              artist: t.user?.name?.trim() || 'Devotional Audio',
+              durationSec: Number(t.duration || 0),
+              streamUrl: `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(t.id!)}/stream`,
+              source: 'audius' as const,
+              artworkUrl: t.artwork?.['480x480'] || t.artwork?.['150x150'],
+            }));
+        } catch {
+          return [];
+        }
+      })();
+
+      const archivePromise = (async (): Promise<BackgroundAudioTrack[]> => {
+        try {
+          const qExpr = `${rawQ} AND mediatype:(audio)`;
+          const r = await fetch(
+            `https://archive.org/advancedsearch.php?q=${encodeURIComponent(qExpr)}&fl[]=identifier,title,creator&output=json&rows=5`,
+            { signal: AbortSignal.timeout(4500) }
+          );
+          if (!r.ok) return [];
+          const json = (await r.json()) as {
+            response?: { docs?: Array<{ identifier?: string; title?: string; creator?: string | string[] }> };
+          };
+          const docs = (json.response?.docs ?? []).slice(0, 4);
+          const resolved = await Promise.all(
+            docs.map(async (doc): Promise<BackgroundAudioTrack | null> => {
+              const id = typeof doc.identifier === 'string' ? doc.identifier : '';
+              if (!id) return null;
+              try {
+                const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(id)}`, {
+                  signal: AbortSignal.timeout(3500),
+                });
+                if (!metaRes.ok) return null;
+                const meta = (await metaRes.json()) as {
+                  files?: Array<{ name?: string; format?: string; length?: string }>;
+                };
+                const mp3 = (meta.files ?? []).find(
+                  (f) => typeof f.name === 'string' && f.name.toLowerCase().endsWith('.mp3')
+                );
+                if (!mp3?.name) return null;
+                const rawCreator = Array.isArray(doc.creator) ? doc.creator[0] : doc.creator;
+                const lengthNum = Number(mp3.length || 0);
+                return {
+                  id: `archive-${id}`,
+                  title: (doc.title || id).trim(),
+                  artist: typeof rawCreator === 'string' && rawCreator.trim() ? rawCreator.trim() : 'Internet Archive',
+                  durationSec: Number.isFinite(lengthNum) ? Math.round(lengthNum) : 0,
+                  streamUrl: `https://archive.org/download/${encodeURIComponent(id)}/${encodeURIComponent(mp3.name)}`,
+                  source: 'archive' as const,
+                };
+              } catch {
+                return null;
+              }
+            })
+          );
+          return resolved.filter((x): x is BackgroundAudioTrack => Boolean(x));
+        } catch {
+          return [];
+        }
+      })();
+
+      const [audiusTracks, archiveTracks] = await Promise.all([audiusPromise, archivePromise]);
+      const results = [...audiusTracks, ...archiveTracks].slice(0, 12);
+
+      if (bgAudioSearchCache.size >= 60) {
+        const oldestKey = bgAudioSearchCache.keys().next().value;
+        if (oldestKey) bgAudioSearchCache.delete(oldestKey);
+      }
+      bgAudioSearchCache.set(cacheKey, { ts: Date.now(), results });
+      res.json({ results });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to search audio streams right now.';
+      res.status(502).json({ error: msg });
+    }
+  });
+
   if (!IS_PROD) {
     process.env.DISABLE_HMR = 'true';
     // Prevent @vite/client from opening a failing HMR WebSocket to port 24678
