@@ -479,16 +479,265 @@ async function startServer() {
     }
   });
 
-  // Live YouTube autocomplete & video search (no API key required)
-  const ytSearchCache = new Map<string, { ts: number; results: Array<{
+  // Live YouTube autocomplete, multi-type search (videos/playlists/channels), channel browse, and playlist tracklist
+  interface YtVideoResult {
     videoId: string;
     title: string;
     channel: string;
     duration: string;
     viewCount: string;
     thumbnailUrl: string;
-  }> }>();
+  }
+  interface YtPlaylistResult {
+    playlistId: string;
+    title: string;
+    channel: string;
+    videoCount: string;
+    thumbnailUrl: string;
+  }
+  interface YtChannelResult {
+    channelId: string;
+    title: string;
+    handle: string;
+    subscriberCount: string;
+    thumbnailUrl: string;
+    canonicalUrl: string;
+  }
+
+  const ytSearchCache = new Map<
+    string,
+    {
+      ts: number;
+      results: YtVideoResult[];
+      playlists: YtPlaylistResult[];
+      channels: YtChannelResult[];
+    }
+  >();
+  const ytChannelCache = new Map<
+    string,
+    {
+      ts: number;
+      channel: YtChannelResult;
+      uploadsPlaylistId: string | null;
+      videos: YtVideoResult[];
+      playlists: YtPlaylistResult[];
+    }
+  >();
+  const ytPlaylistCache = new Map<
+    string,
+    {
+      ts: number;
+      playlistId: string;
+      title: string;
+      channel: string;
+      tracks: YtVideoResult[];
+    }
+  >();
+
   const YT_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+  const YT_PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{10,64}$/;
+  const YT_CHANNEL_ID_RE = /^UC[A-Za-z0-9_-]{20,24}$/;
+
+  const normalizeYtThumb = (raw?: string): string => {
+    if (!raw || typeof raw !== 'string') return '';
+    if (raw.startsWith('//')) return `https:${raw}`;
+    return raw;
+  };
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const ytText = (val: any): string => {
+    if (!val) return '';
+    if (typeof val === 'string') return val.trim();
+    if (typeof val.content === 'string') return val.content.trim();
+    if (typeof val.simpleText === 'string') return val.simpleText.trim();
+    if (Array.isArray(val.runs)) {
+      return val.runs
+        .map((r: { text?: string }) => r?.text ?? '')
+        .join('')
+        .trim();
+    }
+    return '';
+  };
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const fetchYtInitialData = async (url: string): Promise<any> => {
+    const upstream = await fetch(url, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9,hi;q=0.8',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!upstream.ok) {
+      throw new Error(`YouTube returned HTTP ${upstream.status}`);
+    }
+    const html = await upstream.text();
+    const match =
+      html.match(/var ytInitialData = (\{.+?\});<\/script>/) ||
+      html.match(/window\["ytInitialData"\] = (\{.+?\});<\/script>/);
+    if (!match) {
+      throw new Error('Could not parse YouTube page data.');
+    }
+    return JSON.parse(match[1]);
+  };
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const extractLockupDurationOrBadge = (overlays: any[] | undefined): string => {
+    if (!Array.isArray(overlays)) return '';
+    for (const ov of overlays) {
+      const bottom = ov?.thumbnailBottomOverlayViewModel;
+      if (Array.isArray(bottom?.badges)) {
+        for (const b of bottom.badges) {
+          const txt = ytText(b?.thumbnailBadgeViewModel?.text);
+          if (txt) return txt;
+        }
+      }
+      const badgeOverlay = ov?.thumbnailOverlayBadgeViewModel;
+      if (Array.isArray(badgeOverlay?.thumbnailBadges)) {
+        for (const b of badgeOverlay.thumbnailBadges) {
+          const txt = ytText(b?.thumbnailBadgeViewModel?.text);
+          if (txt) return txt;
+        }
+      }
+    }
+    return '';
+  };
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const parseVideoFromEntry = (entry: any, fallbackChannel = 'YouTube'): YtVideoResult | null => {
+    const v = entry?.videoRenderer;
+    if (v && typeof v.videoId === 'string' && YT_VIDEO_ID_RE.test(v.videoId)) {
+      const title = ytText(v.title);
+      if (!title) return null;
+      return {
+        videoId: v.videoId,
+        title,
+        channel: ytText(v.ownerText) || ytText(v.longBylineText) || fallbackChannel,
+        duration: ytText(v.lengthText) || 'Live',
+        viewCount: ytText(v.shortViewCountText),
+        thumbnailUrl: `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`,
+      };
+    }
+
+    const pv = entry?.playlistVideoRenderer;
+    if (pv && typeof pv.videoId === 'string' && YT_VIDEO_ID_RE.test(pv.videoId)) {
+      const title = ytText(pv.title);
+      if (!title) return null;
+      return {
+        videoId: pv.videoId,
+        title,
+        channel: ytText(pv.shortBylineText) || fallbackChannel,
+        duration: ytText(pv.lengthText) || '',
+        viewCount: '',
+        thumbnailUrl: `https://i.ytimg.com/vi/${pv.videoId}/mqdefault.jpg`,
+      };
+    }
+
+    const l = entry?.lockupViewModel;
+    if (
+      l &&
+      typeof l.contentId === 'string' &&
+      YT_VIDEO_ID_RE.test(l.contentId) &&
+      (l.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO' || l.contentImage?.thumbnailViewModel)
+    ) {
+      const meta = l.metadata?.lockupMetadataViewModel;
+      const title = ytText(meta?.title);
+      if (!title) return null;
+      const rows = meta?.metadata?.contentMetadataViewModel?.metadataRows ?? [];
+      const rowTexts: string[] = [];
+      for (const r of rows) {
+        const parts = (r?.metadataParts ?? []).map((p: { text?: unknown }) => ytText(p?.text)).filter(Boolean);
+        if (parts.length > 0) rowTexts.push(parts.join(' · '));
+      }
+      const duration =
+        extractLockupDurationOrBadge(l.contentImage?.thumbnailViewModel?.overlays) || 'Video';
+      return {
+        videoId: l.contentId,
+        title,
+        channel: fallbackChannel !== 'YouTube' ? fallbackChannel : rowTexts[0] || 'YouTube',
+        duration,
+        viewCount: fallbackChannel !== 'YouTube' ? rowTexts[0] || '' : rowTexts[1] || '',
+        thumbnailUrl: `https://i.ytimg.com/vi/${l.contentId}/mqdefault.jpg`,
+      };
+    }
+
+    return null;
+  };
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const parsePlaylistFromEntry = (entry: any, fallbackChannel = 'YouTube'): YtPlaylistResult | null => {
+    const p = entry?.playlistRenderer || entry?.gridPlaylistRenderer;
+    if (p && typeof p.playlistId === 'string' && YT_PLAYLIST_ID_RE.test(p.playlistId)) {
+      const title = ytText(p.title);
+      if (!title) return null;
+      const thumbs = p.thumbnails?.[0]?.thumbnails ?? p.thumbnail?.thumbnails ?? [];
+      const thumb = normalizeYtThumb(thumbs[thumbs.length - 1]?.url || thumbs[0]?.url);
+      return {
+        playlistId: p.playlistId,
+        title,
+        channel: ytText(p.shortBylineText) || ytText(p.longBylineText) || fallbackChannel,
+        videoCount: p.videoCount ? `${p.videoCount} videos` : ytText(p.videoCountText) || 'Playlist',
+        thumbnailUrl: thumb,
+      };
+    }
+
+    const l = entry?.lockupViewModel;
+    if (
+      l &&
+      typeof l.contentId === 'string' &&
+      YT_PLAYLIST_ID_RE.test(l.contentId) &&
+      (l.contentType === 'LOCKUP_CONTENT_TYPE_PLAYLIST' || l.contentImage?.collectionThumbnailViewModel)
+    ) {
+      const meta = l.metadata?.lockupMetadataViewModel;
+      const title = ytText(meta?.title);
+      if (!title) return null;
+      const primaryThumb = l.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel;
+      const sources = primaryThumb?.image?.sources ?? [];
+      const thumb = normalizeYtThumb(sources[sources.length - 1]?.url || sources[0]?.url);
+      const countBadge = extractLockupDurationOrBadge(primaryThumb?.overlays) || 'Playlist';
+      const rows = meta?.metadata?.contentMetadataViewModel?.metadataRows ?? [];
+      const firstRowParts = (rows[0]?.metadataParts ?? [])
+        .map((part: { text?: unknown }) => ytText(part?.text))
+        .filter(Boolean);
+      const channel =
+        firstRowParts[0] && !firstRowParts[0].toLowerCase().includes('playlist')
+          ? firstRowParts[0]
+          : fallbackChannel;
+      return {
+        playlistId: l.contentId,
+        title,
+        channel,
+        videoCount: countBadge,
+        thumbnailUrl: thumb,
+      };
+    }
+
+    return null;
+  };
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const parseChannelFromEntry = (entry: any): YtChannelResult | null => {
+    const c = entry?.channelRenderer;
+    if (!c || typeof c.channelId !== 'string' || !YT_CHANNEL_ID_RE.test(c.channelId)) return null;
+    const title = ytText(c.title);
+    if (!title) return null;
+    const thumbs = c.thumbnail?.thumbnails ?? [];
+    const thumb = normalizeYtThumb(thumbs[thumbs.length - 1]?.url || thumbs[0]?.url);
+    const subA = ytText(c.subscriberCountText);
+    const subB = ytText(c.videoCountText);
+    const handle = subA.startsWith('@') ? subA : '';
+    const subscriberCount = subA.startsWith('@') ? subB : subA || subB;
+    const canon = c.navigationEndpoint?.browseEndpoint?.canonicalBaseUrl;
+    return {
+      channelId: c.channelId,
+      title,
+      handle,
+      subscriberCount,
+      thumbnailUrl: thumb,
+      canonicalUrl: canon ? `https://www.youtube.com${canon}` : `https://www.youtube.com/channel/${c.channelId}`,
+    };
+  };
 
   app.get('/api/youtube/suggest', async (req, res) => {
     try {
@@ -522,111 +771,301 @@ async function startServer() {
   app.get('/api/youtube/search', async (req, res) => {
     try {
       const rawQ = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const rawType = typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : 'videos';
+      const searchType =
+        rawType === 'playlists' || rawType === 'channels' ? rawType : 'videos';
+
       if (!rawQ || rawQ.length > 120) {
         res.status(400).json({ error: 'Please enter a valid search query.' });
         return;
       }
 
-      const cacheKey = rawQ.toLowerCase();
+      const cacheKey = `${searchType}::${rawQ.toLowerCase()}`;
       const cached = ytSearchCache.get(cacheKey);
       if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
-        res.json({ results: cached.results });
+        res.json({
+          results: cached.results,
+          playlists: cached.playlists,
+          channels: cached.channels,
+        });
         return;
       }
 
+      const spParam =
+        searchType === 'playlists'
+          ? '&sp=EgIQAw%3D%3D'
+          : searchType === 'channels'
+            ? '&sp=EgIQAg%3D%3D'
+            : '';
       const searchUrl =
-        'https://www.youtube.com/results?search_query=' + encodeURIComponent(rawQ);
-      const upstream = await fetch(searchUrl, {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          'Accept-Language': 'en-US,en;q=0.9,hi;q=0.8',
-        },
-        signal: AbortSignal.timeout(7000),
-      });
-      if (!upstream.ok) {
-        throw new Error(`YouTube search returned HTTP ${upstream.status}`);
-      }
-      const html = await upstream.text();
-      const match = html.match(/var ytInitialData = (\{.+?\});<\/script>/);
-      if (!match) {
-        throw new Error('Could not parse YouTube search results.');
-      }
-      const data = JSON.parse(match[1]) as {
-        contents?: {
-          twoColumnSearchResultsRenderer?: {
-            primaryContents?: {
-              sectionListRenderer?: {
-                contents?: Array<{
-                  itemSectionRenderer?: {
-                    contents?: Array<{
-                      videoRenderer?: {
-                        videoId?: string;
-                        title?: { runs?: Array<{ text?: string }>; simpleText?: string };
-                        ownerText?: { runs?: Array<{ text?: string }> };
-                        longBylineText?: { runs?: Array<{ text?: string }> };
-                        lengthText?: { simpleText?: string };
-                        shortViewCountText?: { simpleText?: string };
-                      };
-                    }>;
-                  };
-                }>;
-              };
-            };
-          };
-        };
-      };
+        'https://www.youtube.com/results?search_query=' + encodeURIComponent(rawQ) + spParam;
+      const data = await fetchYtInitialData(searchUrl);
 
       const sections =
         data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
           ?.contents ?? [];
-      const rawItems = sections.flatMap((s) => s?.itemSectionRenderer?.contents ?? []);
-      const seen = new Set<string>();
-      const results: Array<{
-        videoId: string;
-        title: string;
-        channel: string;
-        duration: string;
-        viewCount: string;
-        thumbnailUrl: string;
-      }> = [];
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const rawItems: any[] = sections.flatMap((s: any) => s?.itemSectionRenderer?.contents ?? []);
+
+      const seenVideos = new Set<string>();
+      const seenPlaylists = new Set<string>();
+      const seenChannels = new Set<string>();
+      const results: YtVideoResult[] = [];
+      const playlists: YtPlaylistResult[] = [];
+      const channels: YtChannelResult[] = [];
 
       for (const entry of rawItems) {
-        const v = entry?.videoRenderer;
-        const videoId = typeof v?.videoId === 'string' ? v.videoId : '';
-        if (!videoId || !YT_VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
-        const title =
-          v?.title?.runs?.map((r) => r.text ?? '').join('').trim() ||
-          v?.title?.simpleText?.trim() ||
-          '';
-        if (!title) continue;
-        const channel =
-          v?.ownerText?.runs?.[0]?.text?.trim() ||
-          v?.longBylineText?.runs?.[0]?.text?.trim() ||
-          'YouTube';
-        const duration = v?.lengthText?.simpleText?.trim() || 'Live';
-        const viewCount = v?.shortViewCountText?.simpleText?.trim() || '';
-        seen.add(videoId);
-        results.push({
-          videoId,
-          title,
-          channel,
-          duration,
-          viewCount,
-          thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
-        });
-        if (results.length >= 12) break;
+        if (searchType === 'videos') {
+          const video = parseVideoFromEntry(entry);
+          if (video && !seenVideos.has(video.videoId)) {
+            seenVideos.add(video.videoId);
+            results.push(video);
+            if (results.length >= 14) break;
+          }
+        } else if (searchType === 'playlists') {
+          const pl = parsePlaylistFromEntry(entry);
+          if (pl && !seenPlaylists.has(pl.playlistId)) {
+            seenPlaylists.add(pl.playlistId);
+            playlists.push(pl);
+            if (playlists.length >= 14) break;
+          }
+        } else if (searchType === 'channels') {
+          const ch = parseChannelFromEntry(entry);
+          if (ch && !seenChannels.has(ch.channelId)) {
+            seenChannels.add(ch.channelId);
+            channels.push(ch);
+            if (channels.length >= 12) break;
+          }
+        }
       }
 
-      if (ytSearchCache.size >= 60) {
+      if (ytSearchCache.size >= 80) {
         const oldestKey = ytSearchCache.keys().next().value;
         if (oldestKey) ytSearchCache.delete(oldestKey);
       }
-      ytSearchCache.set(cacheKey, { ts: Date.now(), results });
-      res.json({ results });
+      ytSearchCache.set(cacheKey, { ts: Date.now(), results, playlists, channels });
+      res.json({ results, playlists, channels });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unable to search YouTube right now.';
       console.warn(`[YouTube Search] Failed: ${msg}`);
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  app.get('/api/youtube/channel', async (req, res) => {
+    try {
+      const rawId = typeof req.query.id === 'string' ? req.query.id.trim() : '';
+      if (!YT_CHANNEL_ID_RE.test(rawId)) {
+        res.status(400).json({ error: 'Invalid YouTube channel ID.' });
+        return;
+      }
+
+      const cached = ytChannelCache.get(rawId);
+      if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
+        res.json(cached);
+        return;
+      }
+
+      const [videosRes, playlistsRes] = await Promise.allSettled([
+        fetchYtInitialData(`https://www.youtube.com/channel/${encodeURIComponent(rawId)}/videos`),
+        fetchYtInitialData(`https://www.youtube.com/channel/${encodeURIComponent(rawId)}/playlists`),
+      ]);
+
+      const videosData = videosRes.status === 'fulfilled' ? videosRes.value : null;
+      const playlistsData = playlistsRes.status === 'fulfilled' ? playlistsRes.value : null;
+      if (!videosData && !playlistsData) {
+        throw new Error('Could not load YouTube channel details.');
+      }
+
+      const primary = videosData || playlistsData;
+      const chanMeta = primary?.metadata?.channelMetadataRenderer;
+      const pageHeader = primary?.header?.pageHeaderRenderer;
+      const c4Header = primary?.header?.c4TabbedHeaderRenderer;
+
+      const title =
+        ytText(pageHeader?.pageTitle) ||
+        ytText(c4Header?.title) ||
+        ytText(chanMeta?.title) ||
+        'YouTube Channel';
+
+      const avatarSources =
+        pageHeader?.content?.pageHeaderViewModel?.image?.decoratedAvatarViewModel?.avatar
+          ?.avatarViewModel?.image?.sources ??
+        c4Header?.avatar?.thumbnails ??
+        chanMeta?.avatar?.thumbnails ??
+        [];
+      const avatarThumb = normalizeYtThumb(
+        avatarSources[avatarSources.length - 1]?.url || avatarSources[0]?.url
+      );
+
+      let handle = '';
+      let subscriberCount = ytText(c4Header?.subscriberCountText);
+      const metaRows =
+        pageHeader?.content?.pageHeaderViewModel?.metadata?.contentMetadataViewModel
+          ?.metadataRows ?? [];
+      for (const row of metaRows) {
+        for (const part of row?.metadataParts ?? []) {
+          const t = ytText(part?.text);
+          if (!t) continue;
+          if (t.startsWith('@') && !handle) handle = t;
+          else if (t.toLowerCase().includes('subscriber') && !subscriberCount) {
+            subscriberCount = t;
+          }
+        }
+      }
+
+      const channelInfo: YtChannelResult = {
+        channelId: rawId,
+        title,
+        handle,
+        subscriberCount,
+        thumbnailUrl: avatarThumb,
+        canonicalUrl: `https://www.youtube.com/channel/${rawId}`,
+      };
+
+      const videos: YtVideoResult[] = [];
+      const seenVid = new Set<string>();
+      const vTabs = videosData?.contents?.twoColumnBrowseResultsRenderer?.tabs ?? [];
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const selectedVTab = vTabs.find((t: any) => t?.tabRenderer?.selected)?.tabRenderer;
+      const gridContents = selectedVTab?.content?.richGridRenderer?.contents ?? [];
+      for (const item of gridContents) {
+        const content = item?.richItemRenderer?.content;
+        if (!content) continue;
+        const parsed = parseVideoFromEntry(content, title);
+        if (parsed && !seenVid.has(parsed.videoId)) {
+          seenVid.add(parsed.videoId);
+          videos.push(parsed);
+          if (videos.length >= 24) break;
+        }
+      }
+
+      const playlists: YtPlaylistResult[] = [];
+      const seenPl = new Set<string>();
+      const pTabs = playlistsData?.contents?.twoColumnBrowseResultsRenderer?.tabs ?? [];
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const selectedPTab = pTabs.find((t: any) => t?.tabRenderer?.selected)?.tabRenderer;
+      const pSections = selectedPTab?.content?.sectionListRenderer?.contents ?? [];
+      for (const sec of pSections) {
+        const secItems = sec?.itemSectionRenderer?.contents ?? [];
+        for (const block of secItems) {
+          const items =
+            block?.gridRenderer?.items ??
+            block?.shelfRenderer?.content?.horizontalListRenderer?.items ??
+            [block];
+          for (const entry of items) {
+            const parsed = parsePlaylistFromEntry(entry, title);
+            if (parsed && !seenPl.has(parsed.playlistId)) {
+              seenPl.add(parsed.playlistId);
+              playlists.push(parsed);
+              if (playlists.length >= 16) break;
+            }
+          }
+        }
+      }
+      // Also support richGridRenderer playlists layout
+      const pRichContents = selectedPTab?.content?.richGridRenderer?.contents ?? [];
+      for (const item of pRichContents) {
+        const content = item?.richItemRenderer?.content;
+        if (!content) continue;
+        const parsed = parsePlaylistFromEntry(content, title);
+        if (parsed && !seenPl.has(parsed.playlistId)) {
+          seenPl.add(parsed.playlistId);
+          playlists.push(parsed);
+          if (playlists.length >= 16) break;
+        }
+      }
+
+      const uploadsPlaylistId = rawId.startsWith('UC') ? `UU${rawId.slice(2)}` : null;
+
+      if (ytChannelCache.size >= 40) {
+        const oldestKey = ytChannelCache.keys().next().value;
+        if (oldestKey) ytChannelCache.delete(oldestKey);
+      }
+      const payload = {
+        ts: Date.now(),
+        channel: channelInfo,
+        uploadsPlaylistId,
+        videos,
+        playlists,
+      };
+      ytChannelCache.set(rawId, payload);
+      res.json(payload);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to load channel right now.';
+      console.warn(`[YouTube Channel] Failed: ${msg}`);
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  app.get('/api/youtube/playlist', async (req, res) => {
+    try {
+      const listId = typeof req.query.list === 'string' ? req.query.list.trim() : '';
+      if (!YT_PLAYLIST_ID_RE.test(listId)) {
+        res.status(400).json({ error: 'Invalid YouTube playlist ID.' });
+        return;
+      }
+
+      const cached = ytPlaylistCache.get(listId);
+      if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
+        res.json(cached);
+        return;
+      }
+
+      const data = await fetchYtInitialData(
+        `https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`
+      );
+
+      const headerTitle =
+        ytText(data?.header?.playlistHeaderRenderer?.title) ||
+        ytText(data?.header?.pageHeaderRenderer?.pageTitle) ||
+        ytText(data?.metadata?.playlistMetadataRenderer?.title) ||
+        'YouTube Playlist';
+
+      const headerChannel =
+        ytText(data?.header?.playlistHeaderRenderer?.ownerText) ||
+        'YouTube';
+
+      const tracks: YtVideoResult[] = [];
+      const seen = new Set<string>();
+      const tabs = data?.contents?.twoColumnBrowseResultsRenderer?.tabs ?? [];
+      const secContents = tabs[0]?.tabRenderer?.content?.sectionListRenderer?.contents ?? [];
+      for (const sec of secContents) {
+        const items = sec?.itemSectionRenderer?.contents ?? [];
+        for (const item of items) {
+          const direct = parseVideoFromEntry(item, headerChannel);
+          if (direct && !seen.has(direct.videoId)) {
+            seen.add(direct.videoId);
+            tracks.push(direct);
+            continue;
+          }
+          const pvList = item?.playlistVideoListRenderer?.contents ?? [];
+          for (const pvEntry of pvList) {
+            const parsed = parseVideoFromEntry(pvEntry, headerChannel);
+            if (parsed && !seen.has(parsed.videoId)) {
+              seen.add(parsed.videoId);
+              tracks.push(parsed);
+            }
+          }
+        }
+      }
+
+      if (ytPlaylistCache.size >= 40) {
+        const oldestKey = ytPlaylistCache.keys().next().value;
+        if (oldestKey) ytPlaylistCache.delete(oldestKey);
+      }
+      const payload = {
+        ts: Date.now(),
+        playlistId: listId,
+        title: headerTitle,
+        channel: headerChannel,
+        tracks: tracks.slice(0, 60),
+      };
+      ytPlaylistCache.set(listId, payload);
+      res.json(payload);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to load playlist tracks right now.';
+      console.warn(`[YouTube Playlist] Failed: ${msg}`);
       res.status(502).json({ error: msg });
     }
   });

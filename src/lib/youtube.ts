@@ -137,6 +137,11 @@ export interface YTPlayerInstance {
   cueVideoById?: (videoId: string) => void;
   loadPlaylist?: (playlist: { list: string; listType: 'playlist'; index?: number }) => void;
   cuePlaylist?: (playlist: { list: string; listType: 'playlist'; index?: number }) => void;
+  nextVideo?: () => void;
+  previousVideo?: () => void;
+  playVideoAt?: (index: number) => void;
+  getPlaylistIndex?: () => number;
+  getPlaylist?: () => string[];
   getPlayerState: () => number;
   getVideoData?: () => { title?: string; author?: string; video_id?: string };
   destroy: () => void;

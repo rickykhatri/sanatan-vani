@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Disc3,
   ExternalLink,
   Headphones,
@@ -7,6 +8,8 @@ import {
   ListVideo,
   Loader2,
   Maximize2,
+  Mic,
+  MicOff,
   Music2,
   Pause,
   Play,
@@ -17,6 +20,7 @@ import {
   SkipBack,
   SkipForward,
   Trash2,
+  Users,
   WifiOff,
   X,
   Youtube,
@@ -39,6 +43,54 @@ interface YouTubeSearchResult {
   duration: string;
   viewCount: string;
   thumbnailUrl: string;
+}
+
+interface YouTubePlaylistResult {
+  playlistId: string;
+  title: string;
+  channel: string;
+  videoCount: string;
+  thumbnailUrl: string;
+}
+
+interface YouTubeChannelResult {
+  channelId: string;
+  title: string;
+  handle: string;
+  subscriberCount: string;
+  thumbnailUrl: string;
+  canonicalUrl: string;
+}
+
+interface ChannelDetailData {
+  channel: YouTubeChannelResult;
+  uploadsPlaylistId: string | null;
+  videos: YouTubeSearchResult[];
+  playlists: YouTubePlaylistResult[];
+}
+
+interface PlaylistQueueData {
+  playlistId: string;
+  title: string;
+  channel: string;
+  tracks: YouTubeSearchResult[];
+}
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  maxAlternatives: number;
+  onstart: (() => void) | null;
+  onresult: ((event: {
+    resultIndex: number;
+    results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+  }) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort?: () => void;
 }
 
 export interface BackgroundAudioTrack {
@@ -128,6 +180,8 @@ function findMatchingCatalogTracks(queryText: string): RamayanTrack[] {
   return scored.slice(0, 3).map((s) => s.track);
 }
 
+type SearchTabMode = 'videos' | 'playlists' | 'channels' | 'audio' | 'url';
+
 export const YouTubePanel: React.FC<YouTubePanelProps> = ({
   activeTrack,
   isOnline,
@@ -145,7 +199,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
   onPlayingChange,
   onBackgroundAudioActiveChange,
 }) => {
-  const [inputMode, setInputMode] = useState<'search' | 'audio' | 'url'>('search');
+  const [inputMode, setInputMode] = useState<SearchTabMode>('videos');
 
   // Persisted YouTube Background Playback Mode & Auto-Play preferences
   const [bgPlaybackMode, setBgPlaybackMode] = useState<boolean>(() => {
@@ -186,18 +240,36 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
     }
   }, [autoPlayEnabled]);
 
-  // Search & live autocomplete state
+  // Search, voice mic & live autocomplete state
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [activeSuggestIdx, setActiveSuggestIdx] = useState(-1);
   const [searchResults, setSearchResults] = useState<YouTubeSearchResult[]>([]);
+  const [playlistResults, setPlaylistResults] = useState<YouTubePlaylistResult[]>([]);
+  const [channelResults, setChannelResults] = useState<YouTubeChannelResult[]>([]);
   const [audioResults, setAudioResults] = useState<BackgroundAudioTrack[]>([]);
   const [lastSearched, setLastSearched] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [brokenThumbs, setBrokenThumbs] = useState<Set<string>>(new Set());
   const skipNextSuggestRef = useRef(false);
+
+  // Voice search mic state
+  const [speechLang, setSpeechLang] = useState<'en-IN' | 'hi-IN'>('hi-IN');
+  const [isListening, setIsListening] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const speechRecRef = useRef<BrowserSpeechRecognition | null>(null);
+
+  // Channel drill-down & active playlist queue state
+  const [channelDetail, setChannelDetail] = useState<ChannelDetailData | null>(null);
+  const [channelLoading, setChannelLoading] = useState(false);
+  const [channelError, setChannelError] = useState<string | null>(null);
+  const [channelSubTab, setChannelSubTab] = useState<'videos' | 'playlists'>('videos');
+  const [activePlaylistQueue, setActivePlaylistQueue] = useState<PlaylistQueueData | null>(null);
+  const [playlistQueueLoading, setPlaylistQueueLoading] = useState(false);
+  const [activePlaylistTrackIdx, setActivePlaylistTrackIdx] = useState(0);
+  const [pendingPlaylistIndex, setPendingPlaylistIndex] = useState<number | null>(null);
 
   // Paste URL state
   const [urlInput, setUrlInput] = useState('');
@@ -241,11 +313,13 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
   const matchedCatalogTracksRef = useRef<RamayanTrack[]>([]);
   const onPlayCatalogTrackRef = useRef(onPlayCatalogTrack);
   const pauseVerifyTimerRef = useRef<number | null>(null);
+  const pendingPlaylistIndexRef = useRef<number | null>(null);
 
   bgPlaybackModeRef.current = bgPlaybackMode;
   autoPlayEnabledRef.current = autoPlayEnabled;
   matchedBgStreamRef.current = matchedBgStream;
   onPlayCatalogTrackRef.current = onPlayCatalogTrack;
+  pendingPlaylistIndexRef.current = pendingPlaylistIndex;
 
   // Notify App.tsx whether native background MP3 player is active so it stays mounted across tabs
   useEffect(() => {
@@ -256,6 +330,37 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
     () => savedItems.find((item) => item.id === selectedItemId) ?? savedItems[0] ?? null,
     [savedItems, selectedItemId]
   );
+
+  // Fetch playlist tracks whenever a YouTube playlist item is active
+  useEffect(() => {
+    if (!selectedItem || selectedItem.kind !== 'playlist' || !isOnline) {
+      setActivePlaylistQueue(null);
+      setActivePlaylistTrackIdx(0);
+      return undefined;
+    }
+    let cancelled = false;
+    setPlaylistQueueLoading(true);
+    fetch(`/api/youtube/playlist?list=${encodeURIComponent(selectedItem.embedId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: PlaylistQueueData | null) => {
+        if (cancelled || !data) return;
+        setActivePlaylistQueue({
+          playlistId: data.playlistId || selectedItem.embedId,
+          title: data.title || selectedItem.title,
+          channel: data.channel || 'YouTube',
+          tracks: Array.isArray(data.tracks) ? data.tracks : [],
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setActivePlaylistQueue(null);
+      })
+      .finally(() => {
+        if (!cancelled) setPlaylistQueueLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedItem, isOnline]);
 
   const matchedCatalogTracks = useMemo(() => {
     const q = lastSearched || selectedItem?.title || searchQuery;
@@ -644,9 +749,25 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
     [savedItems, selectedItem]
   );
 
-  const stepSavedRef = useRef<(delta: number, forcePlay?: boolean) => void>(() => {});
+  const stepPlaylistOrSavedRef = useRef<(delta: number, forcePlay?: boolean) => void>(() => {});
   const handleStepSaved = useCallback(
     (delta: number, forcePlay = autoPlayEnabledRef.current) => {
+      if (selectedItem?.kind === 'playlist' && ytPlayerRef.current) {
+        stopBgAudio(true);
+        unlockAudioElement(bgAudioRef.current);
+        onPauseDeviceAudio();
+        if (bgPlaybackModeRef.current) youtubeKeepAlive.start();
+        shouldBePlayingRef.current = true;
+        setMiniDismissed(false);
+        try {
+          if (delta >= 0) ytPlayerRef.current.nextVideo?.();
+          else ytPlayerRef.current.previousVideo?.();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
       if (savedItems.length <= 1 || selectedIdx < 0) return;
       stopBgAudio(true);
       const nextIdx = (selectedIdx + delta + savedItems.length) % savedItems.length;
@@ -664,9 +785,9 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
       setMiniDismissed(false);
       onSelectItem(savedItems[nextIdx]);
     },
-    [savedItems, selectedIdx, onPauseDeviceAudio, onSelectItem, stopBgAudio]
+    [savedItems, selectedIdx, selectedItem, onPauseDeviceAudio, onSelectItem, stopBgAudio]
   );
-  stepSavedRef.current = handleStepSaved;
+  stepPlaylistOrSavedRef.current = handleStepSaved;
 
   // Auto-advance handler when a YouTube video completes and Auto-Play is enabled
   const handleVideoEndedRef = useRef<() => void>(() => {});
@@ -678,12 +799,29 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
       return;
     }
 
+    if (selectedItem?.kind === 'playlist') {
+      // Playlists advance natively via YT.Player; if playlist reached end and Auto-Play is ON, restart or move to next saved
+      if (savedItems.length > 1) {
+        const nextIdx = (selectedIdx + 1 + savedItems.length) % savedItems.length;
+        shouldBePlayingRef.current = true;
+        onSelectItem(savedItems[nextIdx]);
+        return;
+      }
+      try {
+        shouldBePlayingRef.current = true;
+        ytPlayerRef.current?.playVideoAt?.(0);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
     if (selectedItem?.embedId) {
       recentAutoPlayedIdsRef.current.add(selectedItem.embedId);
     }
 
     if (savedItems.length > 1) {
-      stepSavedRef.current(1, true);
+      stepPlaylistOrSavedRef.current(1, true);
       return;
     }
 
@@ -902,6 +1040,10 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
 
               const latest = selectedItemRef.current;
               const wantPlay = shouldBePlayingRef.current || autoplayRef.current;
+              const startIdx = pendingPlaylistIndexRef.current ?? 0;
+              if (pendingPlaylistIndexRef.current !== null) {
+                setPendingPlaylistIndex(null);
+              }
               if (latest && latest.id !== loadedItemIdRef.current) {
                 loadedItemIdRef.current = latest.id;
                 if (latest.kind === 'video') {
@@ -909,9 +1051,17 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                   else event.target.cueVideoById?.(latest.embedId);
                 } else {
                   if (wantPlay) {
-                    event.target.loadPlaylist?.({ list: latest.embedId, listType: 'playlist' });
+                    event.target.loadPlaylist?.({
+                      list: latest.embedId,
+                      listType: 'playlist',
+                      index: startIdx,
+                    });
                   } else {
-                    event.target.cuePlaylist?.({ list: latest.embedId, listType: 'playlist' });
+                    event.target.cuePlaylist?.({
+                      list: latest.embedId,
+                      listType: 'playlist',
+                      index: startIdx,
+                    });
                   }
                 }
                 return;
@@ -921,7 +1071,11 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                 shouldBePlayingRef.current = true;
                 if (bgPlaybackModeRef.current) youtubeKeepAlive.start();
                 try {
-                  event.target.playVideo();
+                  if (latest?.kind === 'playlist' && startIdx > 0 && event.target.playVideoAt) {
+                    event.target.playVideoAt(startIdx);
+                  } else {
+                    event.target.playVideo();
+                  }
                 } catch {
                   // ignore
                 }
@@ -930,6 +1084,16 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
             onStateChange: (event) => {
               if (cancelled) return;
               const state = event.data;
+              try {
+                if (selectedItemRef.current?.kind === 'playlist') {
+                  const pIdx = event.target.getPlaylistIndex?.();
+                  if (typeof pIdx === 'number' && pIdx >= 0) {
+                    setActivePlaylistTrackIdx(pIdx);
+                  }
+                }
+              } catch {
+                // ignore
+              }
               if (state === 1) {
                 if (pauseVerifyTimerRef.current !== null) {
                   window.clearTimeout(pauseVerifyTimerRef.current);
@@ -1073,6 +1237,10 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
 
     loadedItemIdRef.current = selectedItem.id;
     const wantPlay = shouldBePlayingRef.current || autoplayRef.current;
+    const startIdx = pendingPlaylistIndexRef.current ?? 0;
+    if (pendingPlaylistIndexRef.current !== null) {
+      setPendingPlaylistIndex(null);
+    }
 
     try {
       if (selectedItem.kind === 'video') {
@@ -1080,9 +1248,17 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
         else player.cueVideoById?.(selectedItem.embedId);
       } else {
         if (wantPlay) {
-          player.loadPlaylist?.({ list: selectedItem.embedId, listType: 'playlist' });
+          player.loadPlaylist?.({
+            list: selectedItem.embedId,
+            listType: 'playlist',
+            index: startIdx,
+          });
         } else {
-          player.cuePlaylist?.({ list: selectedItem.embedId, listType: 'playlist' });
+          player.cuePlaylist?.({
+            list: selectedItem.embedId,
+            listType: 'playlist',
+            index: startIdx,
+          });
         }
       }
     } catch {
@@ -1235,8 +1411,12 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
           // ignore
         }
       });
-      navigator.mediaSession.setActionHandler('previoustrack', () => stepSavedRef.current(-1, true));
-      navigator.mediaSession.setActionHandler('nexttrack', () => stepSavedRef.current(1, true));
+      navigator.mediaSession.setActionHandler('previoustrack', () =>
+        stepPlaylistOrSavedRef.current(-1, true)
+      );
+      navigator.mediaSession.setActionHandler('nexttrack', () =>
+        stepPlaylistOrSavedRef.current(1, true)
+      );
     } catch {
       // MediaSession partially unsupported
     }
@@ -1270,6 +1450,11 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
     return () => {
       if (pauseVerifyTimerRef.current !== null) {
         window.clearTimeout(pauseVerifyTimerRef.current);
+      }
+      try {
+        speechRecRef.current?.abort?.();
+      } catch {
+        // ignore
       }
       youtubeKeepAlive.stop();
     };
@@ -1311,53 +1496,356 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
     };
   }, [searchQuery, isOnline, inputMode]);
 
-  const runSearch = async (queryText: string, modeOverride?: 'search' | 'audio') => {
-    const clean = queryText.trim();
-    if (!clean) return;
-    if (!isOnline) {
-      setSearchError('Connect to the internet to search songs and audio streams.');
+  const runSearch = useCallback(
+    async (queryText: string, modeOverride?: Exclude<SearchTabMode, 'url'>) => {
+      const clean = queryText.trim();
+      if (!clean) return;
+      if (!isOnline) {
+        setSearchError('Connect to the internet to search YouTube and audio streams.');
+        return;
+      }
+
+      const targetMode: Exclude<SearchTabMode, 'url'> =
+        modeOverride ?? (inputMode === 'url' ? 'videos' : inputMode);
+
+      skipNextSuggestRef.current = true;
+      setSearchQuery(clean);
+      setShowSuggestions(false);
+      setSuggestions([]);
+      setSearchError(null);
+      setVoiceError(null);
+      setIsSearching(true);
+      setLastSearched(clean);
+      setInputMode(targetMode);
+      if (targetMode === 'channels') {
+        setChannelDetail(null);
+        setChannelError(null);
+      }
+
+      try {
+        if (targetMode === 'audio') {
+          const audioRes = await fetch(`/api/audio/search?q=${encodeURIComponent(clean)}`);
+          if (audioRes.ok) {
+            const aData = (await audioRes.json()) as { results?: BackgroundAudioTrack[] };
+            setAudioResults(Array.isArray(aData.results) ? aData.results : []);
+          } else {
+            setAudioResults([]);
+          }
+          return;
+        }
+
+        if (targetMode === 'playlists') {
+          const plRes = await fetch(
+            `/api/youtube/search?q=${encodeURIComponent(clean)}&type=playlists`
+          );
+          if (plRes.ok) {
+            const pData = (await plRes.json()) as { playlists?: YouTubePlaylistResult[] };
+            setPlaylistResults(Array.isArray(pData.playlists) ? pData.playlists : []);
+          } else {
+            setPlaylistResults([]);
+          }
+          return;
+        }
+
+        if (targetMode === 'channels') {
+          const chRes = await fetch(
+            `/api/youtube/search?q=${encodeURIComponent(clean)}&type=channels`
+          );
+          if (chRes.ok) {
+            const cData = (await chRes.json()) as { channels?: YouTubeChannelResult[] };
+            setChannelResults(Array.isArray(cData.channels) ? cData.channels : []);
+          } else {
+            setChannelResults([]);
+          }
+          return;
+        }
+
+        // Default: 'videos' + preload matching background MP3 streams in parallel
+        const [ytRes, audioRes] = await Promise.allSettled([
+          fetch(`/api/youtube/search?q=${encodeURIComponent(clean)}&type=videos`),
+          fetch(`/api/audio/search?q=${encodeURIComponent(clean)}`),
+        ]);
+
+        if (ytRes.status === 'fulfilled' && ytRes.value.ok) {
+          const data = (await ytRes.value.json()) as { results?: YouTubeSearchResult[] };
+          setSearchResults(Array.isArray(data.results) ? data.results : []);
+        } else {
+          setSearchResults([]);
+        }
+
+        if (audioRes.status === 'fulfilled' && audioRes.value.ok) {
+          const aData = (await audioRes.value.json()) as { results?: BackgroundAudioTrack[] };
+          setAudioResults(Array.isArray(aData.results) ? aData.results : []);
+        } else {
+          setAudioResults([]);
+        }
+      } catch (err: unknown) {
+        if (targetMode === 'videos') setSearchResults([]);
+        if (targetMode === 'playlists') setPlaylistResults([]);
+        if (targetMode === 'channels') setChannelResults([]);
+        if (targetMode === 'audio') setAudioResults([]);
+        setSearchError(err instanceof Error ? err.message : 'Unable to search right now.');
+      } finally {
+        setIsSearching(false);
+      }
+    },
+    [inputMode, isOnline]
+  );
+
+  const runSearchRef = useRef(runSearch);
+  runSearchRef.current = runSearch;
+
+  const [speechSupported, setSpeechSupported] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const win = window as unknown as Record<string, unknown>;
+    setSpeechSupported(Boolean(win.SpeechRecognition || win.webkitSpeechRecognition));
+  }, []);
+
+  const toggleVoiceSearch = useCallback(() => {
+    setVoiceError(null);
+    if (isListening) {
+      try {
+        speechRecRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      setIsListening(false);
       return;
     }
-    skipNextSuggestRef.current = true;
-    setSearchQuery(clean);
-    setShowSuggestions(false);
-    setSuggestions([]);
-    setSearchError(null);
-    setIsSearching(true);
-    setLastSearched(clean);
-    if (modeOverride) {
-      setInputMode(modeOverride);
-    } else if (inputMode === 'url') {
-      setInputMode('search');
+
+    if (typeof window === 'undefined') return;
+    const win = window as unknown as {
+      SpeechRecognition?: new () => BrowserSpeechRecognition;
+      webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+    };
+    const SpeechRecCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechRecCtor) {
+      setVoiceError('Voice mic is not supported in this browser. Please type your search above.');
+      return;
     }
 
     try {
-      const [ytRes, audioRes] = await Promise.allSettled([
-        fetch(`/api/youtube/search?q=${encodeURIComponent(clean)}`),
-        fetch(`/api/audio/search?q=${encodeURIComponent(clean)}`),
-      ]);
+      const rec = new SpeechRecCtor();
+      rec.lang = speechLang;
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.maxAlternatives = 1;
 
-      if (ytRes.status === 'fulfilled' && ytRes.value.ok) {
-        const data = (await ytRes.value.json()) as { results?: YouTubeSearchResult[] };
-        setSearchResults(Array.isArray(data.results) ? data.results : []);
-      } else {
-        setSearchResults([]);
-      }
+      let latestTranscript = '';
+      let submittedFinal = false;
 
-      if (audioRes.status === 'fulfilled' && audioRes.value.ok) {
-        const aData = (await audioRes.value.json()) as { results?: BackgroundAudioTrack[] };
-        setAudioResults(Array.isArray(aData.results) ? aData.results : []);
-      } else {
-        setAudioResults([]);
+      rec.onstart = () => {
+        setIsListening(true);
+        setShowSuggestions(false);
+      };
+
+      rec.onresult = (event) => {
+        let combined = '';
+        let hasFinal = false;
+        for (let i = 0; i < event.results.length; i += 1) {
+          const r = event.results[i];
+          combined += r[0]?.transcript ?? '';
+          if (r.isFinal) hasFinal = true;
+        }
+        const trimmed = combined.trim();
+        if (trimmed) {
+          latestTranscript = trimmed;
+          skipNextSuggestRef.current = true;
+          setSearchQuery(trimmed);
+        }
+        if (hasFinal && trimmed && !submittedFinal) {
+          submittedFinal = true;
+          setIsListening(false);
+          try {
+            rec.stop();
+          } catch {
+            // ignore
+          }
+          void runSearchRef.current(trimmed);
+        }
+      };
+
+      rec.onerror = (event) => {
+        const code = event?.error || '';
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          setVoiceError('Microphone access denied. Allow mic permission in browser settings or type above.');
+        } else if (code === 'no-speech') {
+          setVoiceError('Did not hear anything. Tap the mic and speak clearly.');
+        } else if (code === 'network') {
+          setVoiceError('Voice search needs an active internet connection.');
+        } else if (code !== 'aborted') {
+          setVoiceError('Could not capture voice right now. Please try again.');
+        }
+        setIsListening(false);
+      };
+
+      rec.onend = () => {
+        setIsListening(false);
+        if (!submittedFinal && latestTranscript.trim()) {
+          submittedFinal = true;
+          void runSearchRef.current(latestTranscript.trim());
+        }
+      };
+
+      speechRecRef.current = rec;
+      rec.start();
+    } catch {
+      setIsListening(false);
+      setVoiceError('Unable to start microphone right now.');
+    }
+  }, [isListening, speechLang]);
+
+  const handleOpenChannel = useCallback(
+    async (channel: YouTubeChannelResult) => {
+      if (!isOnline) {
+        setChannelError('Connect to the internet to browse channels.');
+        return;
       }
-    } catch (err: unknown) {
-      setSearchResults([]);
-      setAudioResults([]);
-      setSearchError(
-        err instanceof Error ? err.message : 'Unable to search right now.'
+      setChannelLoading(true);
+      setChannelError(null);
+      setChannelSubTab('videos');
+      try {
+        const res = await fetch(
+          `/api/youtube/channel?id=${encodeURIComponent(channel.channelId)}`
+        );
+        if (!res.ok) {
+          throw new Error('Could not load channel videos right now.');
+        }
+        const data = (await res.json()) as ChannelDetailData;
+        setChannelDetail(data);
+      } catch (err: unknown) {
+        setChannelError(err instanceof Error ? err.message : 'Unable to open channel.');
+      } finally {
+        setChannelLoading(false);
+      }
+    },
+    [isOnline]
+  );
+
+  const handlePlayCompletePlaylist = useCallback(
+    (playlistId: string, title: string, sourceUrl?: string, startIndex = 0) => {
+      stopBgAudio(true);
+      unlockAudioElement(bgAudioRef.current);
+      onPauseDeviceAudio();
+      if (bgPlaybackMode) youtubeKeepAlive.start();
+      shouldBePlayingRef.current = true;
+      setMiniDismissed(false);
+      setBgResumedNotice(false);
+      setBgAutoHandoffNotice(false);
+      setAutoplay(true);
+      setActivePlaylistTrackIdx(startIndex);
+      setPendingPlaylistIndex(startIndex > 0 ? startIndex : null);
+
+      const existing = savedItems.find(
+        (i) => i.kind === 'playlist' && i.embedId === playlistId
       );
-    } finally {
-      setIsSearching(false);
+      if (existing) {
+        onSelectItem(existing);
+        if (selectedItem?.id === existing.id) {
+          try {
+            if (startIndex > 0 && ytPlayerRef.current?.playVideoAt) {
+              ytPlayerRef.current.playVideoAt(startIndex);
+            } else {
+              ytPlayerRef.current?.loadPlaylist?.({
+                list: playlistId,
+                listType: 'playlist',
+                index: startIndex,
+              });
+            }
+          } catch {
+            // ignore
+          }
+        }
+        return;
+      }
+
+      const newItem: SavedYouTubeItem = {
+        id: `playlist-${playlistId}-${Date.now()}`,
+        title,
+        kind: 'playlist',
+        embedId: playlistId,
+        sourceUrl: sourceUrl || `https://www.youtube.com/playlist?list=${playlistId}`,
+        trackId: linkToActiveTrack ? activeTrack.id : undefined,
+        trackCode: linkToActiveTrack ? activeTrack.code : undefined,
+        addedAt: Date.now(),
+      };
+      onAddItem(newItem);
+    },
+    [
+      stopBgAudio,
+      onPauseDeviceAudio,
+      bgPlaybackMode,
+      savedItems,
+      onSelectItem,
+      selectedItem?.id,
+      linkToActiveTrack,
+      activeTrack.id,
+      activeTrack.code,
+      onAddItem,
+    ]
+  );
+
+  const handlePlayPlaylistTrackAt = useCallback(
+    (idx: number, track: YouTubeSearchResult) => {
+      if (
+        selectedItem?.kind === 'playlist' &&
+        ytPlayerRef.current?.playVideoAt &&
+        !apiFallbackUrl
+      ) {
+        stopBgAudio(true);
+        unlockAudioElement(bgAudioRef.current);
+        onPauseDeviceAudio();
+        if (bgPlaybackMode) youtubeKeepAlive.start();
+        shouldBePlayingRef.current = true;
+        setActivePlaylistTrackIdx(idx);
+        setBgResumedNotice(false);
+        try {
+          ytPlayerRef.current.playVideoAt(idx);
+        } catch {
+          // fallback below
+        }
+        return;
+      }
+      // Fallback: play track individually
+      stopBgAudio(true);
+      unlockAudioElement(bgAudioRef.current);
+      onPauseDeviceAudio();
+      if (bgPlaybackMode) youtubeKeepAlive.start();
+      shouldBePlayingRef.current = true;
+      setAutoplay(true);
+      onAddItem({
+        id: `video-${track.videoId}-${Date.now()}`,
+        title: track.title,
+        kind: 'video',
+        embedId: track.videoId,
+        sourceUrl: `https://www.youtube.com/watch?v=${track.videoId}`,
+        addedAt: Date.now(),
+      });
+    },
+    [
+      selectedItem?.kind,
+      apiFallbackUrl,
+      stopBgAudio,
+      onPauseDeviceAudio,
+      bgPlaybackMode,
+      onAddItem,
+    ]
+  );
+
+  const handleSwitchInputMode = (nextMode: SearchTabMode) => {
+    setInputMode(nextMode);
+    if (nextMode === 'url') return;
+    const activeQ = searchQuery.trim() || lastSearched.trim();
+    if (!activeQ || !isOnline) return;
+    const needFetch =
+      (nextMode === 'videos' && searchResults.length === 0) ||
+      (nextMode === 'playlists' && playlistResults.length === 0) ||
+      (nextMode === 'channels' && channelResults.length === 0 && !channelDetail) ||
+      (nextMode === 'audio' && audioResults.length === 0) ||
+      activeQ.toLowerCase() !== lastSearched.toLowerCase();
+    if (needFetch) {
+      void runSearch(activeQ, nextMode);
     }
   };
 
@@ -1562,22 +2050,23 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
   const hasDockedContent = hasActiveMedia && bgPlaybackMode && !miniDismissed;
 
   const rootVisibilityClass = useMemo(() => {
-    if (desktopActive && mobileActive) return 'block space-y-6';
+    if (desktopActive && mobileActive) return 'block space-y-5';
     if (desktopActive && !mobileActive) {
-      return hasDockedContent ? 'block lg:space-y-6' : 'hidden lg:block lg:space-y-6';
+      return hasDockedContent ? 'block lg:space-y-5' : 'hidden lg:block lg:space-y-5';
     }
     if (!desktopActive && mobileActive) {
-      return hasDockedContent ? 'block max-lg:space-y-6' : 'block lg:hidden space-y-6';
+      return hasDockedContent ? 'block max-lg:space-y-5' : 'block lg:hidden space-y-5';
     }
     return hasDockedContent ? 'block' : 'hidden';
   }, [desktopActive, mobileActive, hasDockedContent]);
 
   const isMiniOnDesktop = !desktopActive;
   const isMiniOnMobile = !mobileActive;
+  const isDockedMiniEverywhere = isMiniOnDesktop && isMiniOnMobile;
 
   const stageDockClass = [
     'sv-panel overflow-hidden transition-all duration-200',
-    isMiniOnDesktop && isMiniOnMobile
+    isDockedMiniEverywhere
       ? 'fixed bottom-[68px] lg:bottom-5 left-3 right-3 sm:left-auto sm:right-6 sm:w-[420px] z-30 rounded-2xl shadow-2xl border border-[var(--sv-border-strong)]'
       : isMiniOnDesktop && !isMiniOnMobile
         ? 'rounded-[22px] lg:fixed lg:bottom-5 lg:right-6 lg:w-[420px] lg:z-30 lg:rounded-2xl lg:shadow-2xl lg:border lg:border-[var(--sv-border-strong)]'
@@ -1587,8 +2076,8 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
   ].join(' ');
 
   const fullHeaderClass = [
-    'px-5 sm:px-6 py-4 border-b border-[var(--sv-border-subtle)] flex-wrap items-center justify-between gap-3',
-    isMiniOnDesktop && isMiniOnMobile
+    'px-4 sm:px-6 py-3.5 border-b border-[var(--sv-border-subtle)] flex-wrap items-center justify-between gap-3',
+    isDockedMiniEverywhere
       ? 'hidden'
       : isMiniOnDesktop
         ? 'flex lg:hidden'
@@ -1598,8 +2087,8 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
   ].join(' ');
 
   const fullModeBarClass = [
-    'px-5 sm:px-6 py-2.5 border-b border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] flex-wrap items-center justify-between gap-2.5',
-    isMiniOnDesktop && isMiniOnMobile
+    'px-4 sm:px-6 py-2.5 border-b border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] flex-wrap items-center justify-between gap-2',
+    isDockedMiniEverywhere
       ? 'hidden'
       : isMiniOnDesktop
         ? 'flex lg:hidden'
@@ -1609,8 +2098,8 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
   ].join(' ');
 
   const fullFooterClass = [
-    'px-5 py-3 border-t border-[var(--sv-border-subtle)] text-[11px] text-[var(--sv-text-subtle)] leading-relaxed flex flex-wrap items-center justify-between gap-2',
-    isMiniOnDesktop && isMiniOnMobile
+    'px-4 sm:px-5 py-3 border-t border-[var(--sv-border-subtle)] text-[11px] text-[var(--sv-text-subtle)] leading-relaxed flex flex-wrap items-center justify-between gap-2',
+    isDockedMiniEverywhere
       ? 'hidden'
       : isMiniOnDesktop
         ? 'flex lg:hidden'
@@ -1621,7 +2110,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
 
   const stageRowClass = [
     'flex',
-    isMiniOnDesktop && isMiniOnMobile
+    isDockedMiniEverywhere
       ? 'flex-row items-center gap-3 p-2.5'
       : isMiniOnDesktop
         ? 'flex-col lg:flex-row lg:items-center lg:gap-3 lg:p-2.5'
@@ -1634,14 +2123,14 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
   const videoBoxClass = [
     'relative bg-[var(--sv-surface-inset)] overflow-hidden',
     activeAudioTrack
-      ? isMiniOnDesktop && isMiniOnMobile
+      ? isDockedMiniEverywhere
         ? 'w-14 h-14 rounded-xl shrink-0'
         : isMiniOnDesktop
           ? 'w-full lg:w-14 lg:h-14 lg:rounded-xl lg:shrink-0'
           : isMiniOnMobile
             ? 'max-lg:w-14 max-lg:h-14 max-lg:rounded-xl max-lg:shrink-0 lg:w-full'
             : 'w-full'
-      : isMiniOnDesktop && isMiniOnMobile
+      : isDockedMiniEverywhere
         ? 'w-28 aspect-video rounded-lg shrink-0'
         : isMiniOnDesktop
           ? 'aspect-video w-full lg:w-32 lg:rounded-lg lg:shrink-0'
@@ -1652,7 +2141,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
 
   const miniControlsClass = [
     'min-w-0 flex-1 items-center justify-between gap-2',
-    isMiniOnDesktop && isMiniOnMobile
+    isDockedMiniEverywhere
       ? 'flex'
       : isMiniOnDesktop
         ? 'hidden lg:flex'
@@ -1662,8 +2151,8 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
   ].join(' ');
 
   const searchSectionsClass = [
-    'space-y-6',
-    isMiniOnDesktop && isMiniOnMobile
+    'space-y-5',
+    isDockedMiniEverywhere
       ? 'hidden'
       : isMiniOnDesktop
         ? 'block lg:hidden'
@@ -1672,11 +2161,30 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
           : 'block',
   ].join(' ');
 
+  const activePlaylistTrackTitle =
+    selectedItem?.kind === 'playlist' && activePlaylistQueue?.tracks[activePlaylistTrackIdx]?.title
+      ? activePlaylistQueue.tracks[activePlaylistTrackIdx].title
+      : null;
+
   const stageTitle = activeAudioTrack
     ? activeAudioTrack.title
     : selectedItem
-      ? selectedItem.title
-      : 'Search or pick a bhajan below';
+      ? activePlaylistTrackTitle
+        ? `${selectedItem.title} — ${activePlaylistTrackTitle}`
+        : selectedItem.title
+      : 'YouTube Player';
+
+  const canStepYouTube =
+    selectedItem?.kind === 'playlist' || savedItems.length > 1;
+
+  const searchPlaceholder =
+    inputMode === 'audio'
+      ? 'Search background MP3 bhajans (screen-off ready)...'
+      : inputMode === 'playlists'
+        ? 'Search full bhajan or Ramayan playlists...'
+        : inputMode === 'channels'
+          ? 'Search YouTube devotional channels (e.g. T-Series Bhakti)...'
+          : 'Search bhajan, aarti, katha or tap the mic...';
 
   return (
     <div
@@ -1691,42 +2199,48 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
       {/* Hidden native <audio> element (sr-only instead of display:none for mobile WebKit reliability) */}
       <audio ref={bgAudioRef} playsInline preload="auto" className="sr-only" />
 
-      {/* Persistent Player Stage */}
-      <div className={stageDockClass}>
-        <div className={fullHeaderClass}>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 text-xs font-medium text-[var(--sv-gold)] tracking-wide">
-              {activeAudioTrack ? (
-                <Radio className="w-4 h-4 shrink-0 text-[var(--sv-success)]" />
-              ) : (
-                <Youtube className="w-4 h-4 shrink-0" />
-              )}
-              <span>
-                {activeAudioTrack ? 'Background Audio Player (MP3)' : 'YouTube Bhajan Player'}
-              </span>
-              {isCurrentlyPlaying && bgPlaybackMode && (
-                <span className="text-[11px] font-mono text-[var(--sv-success)]">
-                  · {activeAudioTrack ? 'Screen-Off Ready' : 'Background Active'}
+      {/* Persistent Player Stage (appears cleanly once a video, playlist, or MP3 is chosen) */}
+      {hasActiveMedia && (
+        <div className={stageDockClass}>
+          <div className={fullHeaderClass}>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 text-xs font-medium text-[var(--sv-gold)] tracking-wide">
+                {activeAudioTrack ? (
+                  <Radio className="w-4 h-4 shrink-0 text-[var(--sv-success)]" />
+                ) : selectedItem?.kind === 'playlist' ? (
+                  <ListVideo className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Youtube className="w-4 h-4 shrink-0" />
+                )}
+                <span>
+                  {activeAudioTrack
+                    ? 'Background Audio (MP3)'
+                    : selectedItem?.kind === 'playlist'
+                      ? 'YouTube Playlist'
+                      : 'YouTube Video'}
                 </span>
-              )}
-              {isAutoAdvancing && (
-                <span className="text-[11px] font-mono text-[var(--sv-gold)]">
-                  · Loading Next...
-                </span>
-              )}
+                {isCurrentlyPlaying && bgPlaybackMode && (
+                  <span className="text-[11px] font-mono text-[var(--sv-success)]">
+                    · {activeAudioTrack ? 'Screen-Off Ready' : 'Background ON'}
+                  </span>
+                )}
+                {isAutoAdvancing && (
+                  <span className="text-[11px] font-mono text-[var(--sv-gold)]">
+                    · Next...
+                  </span>
+                )}
+              </div>
+              <h2 className="mt-1 font-display text-base sm:text-lg font-semibold text-[var(--sv-text-strong)] truncate">
+                {stageTitle}
+              </h2>
             </div>
-            <h2 className="mt-1 font-display text-lg sm:text-xl font-semibold text-[var(--sv-text-strong)] truncate">
-              {stageTitle}
-            </h2>
-          </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {hasActiveMedia && (
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={togglePlayPause}
                 aria-label={isCurrentlyPlaying ? 'Pause' : 'Play'}
-                className="min-h-[38px] px-3 rounded-lg bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] text-xs font-semibold hover:bg-[var(--sv-accent-hover)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-[40px] px-3.5 rounded-xl bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] text-xs font-semibold hover:bg-[var(--sv-accent-hover)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 {audioLoading ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1742,199 +2256,191 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                   </>
                 )}
               </button>
-            )}
 
-            {activeAudioTrack ? (
-              <>
-                {audioQueue.length > 1 && (
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => stepBgAudio(-1)}
-                      aria-label="Previous background audio"
-                      className="min-h-[38px] min-w-[38px] rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] flex items-center justify-center cursor-pointer transition-colors"
-                    >
-                      <SkipBack className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => stepBgAudio(1)}
-                      aria-label="Next background audio"
-                      className="min-h-[38px] min-w-[38px] rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] flex items-center justify-center cursor-pointer transition-colors"
-                    >
-                      <SkipForward className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
-                {selectedItem && (
-                  <button
-                    type="button"
-                    onClick={() => stopBgAudio(true)}
-                    className="min-h-[38px] px-3 rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-xs font-medium text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Youtube className="w-3.5 h-3.5" />
-                    <span>Back to Video</span>
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                {savedItems.length > 1 && (
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleStepSaved(-1)}
-                      aria-label="Previous saved video"
-                      className="min-h-[38px] min-w-[38px] rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] flex items-center justify-center cursor-pointer transition-colors"
-                    >
-                      <SkipBack className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleStepSaved(1)}
-                      aria-label="Next saved video"
-                      className="min-h-[38px] min-w-[38px] rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] flex items-center justify-center cursor-pointer transition-colors"
-                    >
-                      <SkipForward className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
-
-                {selectedItem && (
-                  <button
-                    type="button"
-                    onClick={handleSwitchToBackgroundAudio}
-                    disabled={switchingToAudio}
-                    title="Switch to native MP3 audio stream that plays even when the mobile app is minimized or screen is off"
-                    className="min-h-[38px] px-3 rounded-lg border border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] text-xs font-medium text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-                  >
-                    {switchingToAudio ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Radio className="w-3.5 h-3.5" />
-                    )}
-                    <span className="sm:hidden">BG MP3</span>
-                    <span className="hidden sm:inline">Play Background MP3</span>
-                  </button>
-                )}
-
-                {selectedItem && (
-                  <a
-                    href={selectedItem.sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[38px] px-3 rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-xs font-medium text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <span className="hidden md:inline">Open on YouTube</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Dedicated Background Playback Mode & Auto-Play Controls */}
-        <div className={fullModeBarClass}>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={bgPlaybackMode}
-              onClick={() => {
-                const next = !bgPlaybackMode;
-                setBgPlaybackMode(next);
-                if (next && ytPlaying && !activeAudioTrack) {
-                  youtubeKeepAlive.start();
-                  void acquireWakeLock();
-                } else if (!next) {
-                  youtubeKeepAlive.stop();
-                  releaseWakeLock();
-                }
-              }}
-              className={`min-h-[36px] px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 transition-colors cursor-pointer ${
-                bgPlaybackMode
-                  ? 'border-[var(--sv-border-strong)] bg-[var(--sv-surface)] text-[var(--sv-text-strong)]'
-                  : 'border-[var(--sv-border-subtle)] bg-transparent text-[var(--sv-text-muted)] hover:text-[var(--sv-text)]'
-              }`}
-            >
-              <Headphones
-                className={`w-3.5 h-3.5 ${
-                  bgPlaybackMode ? 'text-[var(--sv-accent)]' : 'text-[var(--sv-text-subtle)]'
-                }`}
-              />
-              <span>Background Mode</span>
-              <span
-                className={`font-mono text-[11px] font-semibold ${
-                  bgPlaybackMode ? 'text-[var(--sv-success)]' : 'text-[var(--sv-text-subtle)]'
-                }`}
-              >
-                {bgPlaybackMode ? 'ON' : 'OFF'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              role="switch"
-              aria-checked={autoPlayEnabled}
-              onClick={() => setAutoPlayEnabled((v) => !v)}
-              className={`min-h-[36px] px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 transition-colors cursor-pointer ${
-                autoPlayEnabled
-                  ? 'border-[var(--sv-border-strong)] bg-[var(--sv-surface)] text-[var(--sv-text-strong)]'
-                  : 'border-[var(--sv-border-subtle)] bg-transparent text-[var(--sv-text-muted)] hover:text-[var(--sv-text)]'
-              }`}
-            >
-              <Repeat
-                className={`w-3.5 h-3.5 ${
-                  autoPlayEnabled ? 'text-[var(--sv-gold)]' : 'text-[var(--sv-text-subtle)]'
-                }`}
-              />
-              <span>Auto-Play</span>
-              <span
-                className={`font-mono text-[11px] font-semibold ${
-                  autoPlayEnabled ? 'text-[var(--sv-success)]' : 'text-[var(--sv-text-subtle)]'
-                }`}
-              >
-                {autoPlayEnabled ? 'ON' : 'OFF'}
-              </span>
-            </button>
-          </div>
-
-          <div className="text-[11px] text-[var(--sv-text-muted)] truncate">
-            {activeAudioTrack
-              ? 'Native MP3 audio — plays with app minimized & screen off'
-              : bgPlaybackMode
-                ? wakeLockActive
-                  ? 'Screen awake + tab background keep-alive active'
-                  : 'Stays active across Lyrics, Index & background tabs'
-                : 'Pauses automatically when switching tabs'}
-          </div>
-        </div>
-
-        <div className={stageRowClass}>
-          <div className={videoBoxClass}>
-            {activeAudioTrack ? (
-              isMiniOnDesktop && isMiniOnMobile ? (
-                <div
-                  key="bg-audio-mini"
-                  className="w-14 h-14 rounded-xl bg-[var(--sv-surface-alt)] border border-[var(--sv-border)] flex items-center justify-center overflow-hidden"
-                >
-                  {activeAudioTrack.artworkUrl ? (
-                    <img
-                      src={activeAudioTrack.artworkUrl}
-                      alt={activeAudioTrack.title}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <Radio className="w-6 h-6 text-[var(--sv-gold)]" />
+              {activeAudioTrack ? (
+                <>
+                  {audioQueue.length > 1 && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => stepBgAudio(-1)}
+                        aria-label="Previous background audio"
+                        className="min-h-[40px] min-w-[40px] rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <SkipBack className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stepBgAudio(1)}
+                        aria-label="Next background audio"
+                        className="min-h-[40px] min-w-[40px] rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <SkipForward className="w-4 h-4" />
+                      </button>
+                    </div>
                   )}
-                </div>
+                  {selectedItem && (
+                    <button
+                      type="button"
+                      onClick={() => stopBgAudio(true)}
+                      className="min-h-[40px] px-3 rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-xs font-medium text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Youtube className="w-3.5 h-3.5" />
+                      <span>Back to Video</span>
+                    </button>
+                  )}
+                </>
               ) : (
-                <div
-                  key="bg-audio-full"
-                  className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4"
+                <>
+                  {canStepYouTube && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleStepSaved(-1, true)}
+                        aria-label={
+                          selectedItem?.kind === 'playlist'
+                            ? 'Previous playlist track'
+                            : 'Previous saved video'
+                        }
+                        className="min-h-[40px] min-w-[40px] rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <SkipBack className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStepSaved(1, true)}
+                        aria-label={
+                          selectedItem?.kind === 'playlist'
+                            ? 'Next playlist track'
+                            : 'Next saved video'
+                        }
+                        className="min-h-[40px] min-w-[40px] rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <SkipForward className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+
+                  {selectedItem && (
+                    <button
+                      type="button"
+                      onClick={handleSwitchToBackgroundAudio}
+                      disabled={switchingToAudio}
+                      title="Switch to native MP3 audio stream that plays with app minimized or screen off"
+                      className="min-h-[40px] px-3 rounded-xl border border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] text-xs font-medium text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                    >
+                      {switchingToAudio ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Radio className="w-3.5 h-3.5" />
+                      )}
+                      <span className="sm:hidden">MP3</span>
+                      <span className="hidden sm:inline">Play BG MP3</span>
+                    </button>
+                  )}
+
+                  {selectedItem && (
+                    <a
+                      href={selectedItem.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Open on YouTube"
+                      className="min-h-[40px] min-w-[40px] sm:px-3 rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-xs font-medium text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <span className="hidden md:inline">YouTube</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Dedicated Background Playback Mode & Auto-Play Controls */}
+          <div className={fullModeBarClass}>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={bgPlaybackMode}
+                onClick={() => {
+                  const next = !bgPlaybackMode;
+                  setBgPlaybackMode(next);
+                  if (next && ytPlaying && !activeAudioTrack) {
+                    youtubeKeepAlive.start();
+                    void acquireWakeLock();
+                  } else if (!next) {
+                    youtubeKeepAlive.stop();
+                    releaseWakeLock();
+                  }
+                }}
+                className={`min-h-[38px] px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                  bgPlaybackMode
+                    ? 'border-[var(--sv-border-strong)] bg-[var(--sv-surface)] text-[var(--sv-text-strong)]'
+                    : 'border-[var(--sv-border-subtle)] bg-transparent text-[var(--sv-text-muted)] hover:text-[var(--sv-text)]'
+                }`}
+              >
+                <Headphones
+                  className={`w-3.5 h-3.5 ${
+                    bgPlaybackMode ? 'text-[var(--sv-accent)]' : 'text-[var(--sv-text-subtle)]'
+                  }`}
+                />
+                <span>Background</span>
+                <span
+                  className={`font-mono text-[11px] font-semibold ${
+                    bgPlaybackMode ? 'text-[var(--sv-success)]' : 'text-[var(--sv-text-subtle)]'
+                  }`}
                 >
-                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] shrink-0 overflow-hidden flex items-center justify-center">
+                  {bgPlaybackMode ? 'ON' : 'OFF'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoPlayEnabled}
+                onClick={() => setAutoPlayEnabled((v) => !v)}
+                className={`min-h-[38px] px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                  autoPlayEnabled
+                    ? 'border-[var(--sv-border-strong)] bg-[var(--sv-surface)] text-[var(--sv-text-strong)]'
+                    : 'border-[var(--sv-border-subtle)] bg-transparent text-[var(--sv-text-muted)] hover:text-[var(--sv-text)]'
+                }`}
+              >
+                <Repeat
+                  className={`w-3.5 h-3.5 ${
+                    autoPlayEnabled ? 'text-[var(--sv-gold)]' : 'text-[var(--sv-text-subtle)]'
+                  }`}
+                />
+                <span>Auto-Play</span>
+                <span
+                  className={`font-mono text-[11px] font-semibold ${
+                    autoPlayEnabled ? 'text-[var(--sv-success)]' : 'text-[var(--sv-text-subtle)]'
+                  }`}
+                >
+                  {autoPlayEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+            </div>
+
+            <div className="text-[11px] text-[var(--sv-text-muted)] truncate">
+              {activeAudioTrack
+                ? 'Native MP3 audio — plays with app minimized & screen off'
+                : bgPlaybackMode
+                  ? wakeLockActive
+                    ? 'Screen awake + background keep-alive active'
+                    : 'Continues across Lyrics, Index & background'
+                  : 'Pauses when switching tabs'}
+            </div>
+          </div>
+
+          <div className={stageRowClass}>
+            <div className={videoBoxClass}>
+              {activeAudioTrack ? (
+                isDockedMiniEverywhere ? (
+                  <div
+                    key="bg-audio-mini"
+                    className="w-14 h-14 rounded-xl bg-[var(--sv-surface-alt)] border border-[var(--sv-border)] flex items-center justify-center overflow-hidden"
+                  >
                     {activeAudioTrack.artworkUrl ? (
                       <img
                         src={activeAudioTrack.artworkUrl}
@@ -1942,93 +2448,103 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <Music2 className="w-8 h-8 text-[var(--sv-gold)]" />
+                      <Radio className="w-6 h-6 text-[var(--sv-gold)]" />
                     )}
                   </div>
-
-                  <div className="min-w-0 flex-1 space-y-2.5">
-                    <div>
-                      <div className="text-sm font-semibold text-[var(--sv-text-strong)] truncate">
-                        {activeAudioTrack.title}
-                      </div>
-                      <div className="text-xs text-[var(--sv-text-muted)] truncate">
-                        {activeAudioTrack.artist} · {activeAudioTrack.source === 'audius' ? 'Audius Stream' : 'Archive MP3'}
-                      </div>
+                ) : (
+                  <div
+                    key="bg-audio-full"
+                    className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4"
+                  >
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] shrink-0 overflow-hidden flex items-center justify-center">
+                      {activeAudioTrack.artworkUrl ? (
+                        <img
+                          src={activeAudioTrack.artworkUrl}
+                          alt={activeAudioTrack.title}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Music2 className="w-8 h-8 text-[var(--sv-gold)]" />
+                      )}
                     </div>
 
-                    <div className="space-y-1">
-                      <input
-                        type="range"
-                        min={0}
-                        max={audioDuration > 0 ? audioDuration : 100}
-                        value={Math.min(audioCurrentTime, audioDuration > 0 ? audioDuration : 100)}
-                        onChange={(e) => {
-                          const t = Number(e.target.value);
-                          if (bgAudioRef.current && Number.isFinite(t)) {
-                            bgAudioRef.current.currentTime = t;
-                            setAudioCurrentTime(t);
-                          }
-                        }}
-                        aria-label="Seek background audio"
-                        className="w-full accent-[var(--sv-accent)] cursor-pointer"
-                      />
-                      <div className="flex justify-between font-mono text-[11px] text-[var(--sv-text-subtle)] tabular-nums">
-                        <span>{formatDuration(audioCurrentTime)}</span>
-                        <span>{formatDuration(audioDuration)}</span>
+                    <div className="min-w-0 flex-1 space-y-2.5">
+                      <div>
+                        <div className="text-sm font-semibold text-[var(--sv-text-strong)] truncate">
+                          {activeAudioTrack.title}
+                        </div>
+                        <div className="text-xs text-[var(--sv-text-muted)] truncate">
+                          {activeAudioTrack.artist} · {activeAudioTrack.source === 'audius' ? 'Audius Stream' : 'Archive MP3'}
+                        </div>
                       </div>
-                    </div>
 
-                    {audioError && (
-                      <p className="text-xs text-[var(--sv-notice-text)]">{audioError}</p>
-                    )}
+                      <div className="space-y-1">
+                        <input
+                          type="range"
+                          min={0}
+                          max={audioDuration > 0 ? audioDuration : 100}
+                          value={Math.min(audioCurrentTime, audioDuration > 0 ? audioDuration : 100)}
+                          onChange={(e) => {
+                            const t = Number(e.target.value);
+                            if (bgAudioRef.current && Number.isFinite(t)) {
+                              bgAudioRef.current.currentTime = t;
+                              setAudioCurrentTime(t);
+                            }
+                          }}
+                          aria-label="Seek background audio"
+                          className="w-full accent-[var(--sv-accent)] cursor-pointer"
+                        />
+                        <div className="flex justify-between font-mono text-[11px] text-[var(--sv-text-subtle)] tabular-nums">
+                          <span>{formatDuration(audioCurrentTime)}</span>
+                          <span>{formatDuration(audioDuration)}</span>
+                        </div>
+                      </div>
+
+                      {audioError && (
+                        <p className="text-xs text-[var(--sv-notice-text)]">{audioError}</p>
+                      )}
+                    </div>
                   </div>
+                )
+              ) : !isOnline ? (
+                <div
+                  key="yt-offline"
+                  className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center"
+                >
+                  <WifiOff className="w-6 h-6 text-[var(--sv-accent)] mb-1.5" />
+                  <p className="text-xs font-medium text-[var(--sv-text-strong)]">Offline</p>
                 </div>
-              )
-            ) : !isOnline ? (
-              <div
-                key="yt-offline"
-                className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center"
-              >
-                <WifiOff className="w-6 h-6 text-[var(--sv-accent)] mb-1.5" />
-                <p className="text-xs font-medium text-[var(--sv-text-strong)]">Offline</p>
-              </div>
-            ) : selectedItem ? (
-              apiFallbackUrl ? (
-                <iframe
-                  key="yt-fallback"
-                  src={apiFallbackUrl}
-                  title={selectedItem.title || 'YouTube bhajan player'}
-                  className="w-full h-full border-0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  referrerPolicy="strict-origin-when-cross-origin"
-                  allowFullScreen
-                />
+              ) : selectedItem ? (
+                apiFallbackUrl ? (
+                  <iframe
+                    key="yt-fallback"
+                    src={apiFallbackUrl}
+                    title={selectedItem.title || 'YouTube bhajan player'}
+                    className="w-full h-full border-0"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    allowFullScreen
+                  />
+                ) : (
+                  <div
+                    key="yt-player-host"
+                    ref={playerHostRef}
+                    id="sanatan-vani-yt-player-host"
+                    className="w-full h-full"
+                  />
+                )
               ) : (
                 <div
-                  key="yt-player-host"
-                  ref={playerHostRef}
-                  id="sanatan-vani-yt-player-host"
-                  className="w-full h-full"
-                />
-              )
-            ) : (
-              <div
-                key="yt-empty"
-                className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center"
-              >
-                <Youtube className="w-10 h-10 text-[var(--sv-gold)] opacity-80 mb-3" />
-                <p className="text-sm font-semibold text-[var(--sv-text-strong)]">
-                  Search YouTube or Background Audio (MP3) below
-                </p>
-                <p className="mt-1.5 text-xs text-[var(--sv-text-muted)] max-w-md leading-relaxed">
-                  Play YouTube videos in-app, or use Background Audio (MP3) for screen-off &amp; app-minimized mobile playback.
-                </p>
-              </div>
-            )}
-          </div>
+                  key="yt-empty"
+                  className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center"
+                >
+                  <Youtube className="w-9 h-9 text-[var(--sv-gold)] opacity-80 mb-2" />
+                  <p className="text-xs text-[var(--sv-text-muted)]">Select a bhajan below</p>
+                </div>
+              )}
+            </div>
 
-          {/* Mini-Player Dock Info & Controls (shown when Background Mode is ON across other tabs) */}
-          {hasActiveMedia && (
+            {/* Mini-Player Dock Info & Controls (shown when Background Mode is ON across other tabs) */}
             <div className={miniControlsClass}>
               <button
                 type="button"
@@ -2058,7 +2574,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
               </button>
 
               <div className="flex items-center gap-1 shrink-0">
-                {(activeAudioTrack ? audioQueue.length > 1 : savedItems.length > 1) && (
+                {(activeAudioTrack ? audioQueue.length > 1 : canStepYouTube) && (
                   <button
                     type="button"
                     onClick={() =>
@@ -2084,7 +2600,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                   )}
                 </button>
 
-                {(activeAudioTrack ? audioQueue.length > 1 : savedItems.length > 1) && (
+                {(activeAudioTrack ? audioQueue.length > 1 : canStepYouTube) && (
                   <button
                     type="button"
                     onClick={() =>
@@ -2116,100 +2632,216 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                 </button>
               </div>
             </div>
-          )}
-        </div>
+          </div>
 
-        <div className={fullFooterClass}>
-          <div className="min-w-0 flex-1">
-            {bgAutoHandoffNotice && activeAudioTrack ? (
-              <span className="text-[var(--sv-success)] block">
-                Kept playing via Background MP3 while app was minimized (tap &ldquo;Back to Video&rdquo; anytime to return to YouTube).
-              </span>
-            ) : bgResumedNotice && !activeAudioTrack ? (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[var(--sv-gold)]">
-                  Mobile OS paused the YouTube video iframe in background. Tap to play matching Background MP3 or built-in track:
-                </span>
-                <button
-                  type="button"
-                  onClick={handleSwitchToBackgroundAudio}
-                  disabled={switchingToAudio}
-                  className="px-2.5 py-1 rounded-md bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] text-[11px] font-semibold cursor-pointer shrink-0"
-                >
-                  {switchingToAudio ? 'Loading MP3...' : 'Play Background MP3'}
-                </button>
+          {/* Complete Playlist Interactive Queue (when playing a full YouTube playlist) */}
+          {selectedItem?.kind === 'playlist' && !activeAudioTrack && !isDockedMiniEverywhere && (
+            <div
+              className={`border-t border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] ${
+                isMiniOnDesktop ? 'lg:hidden' : isMiniOnMobile ? 'hidden lg:block' : 'block'
+              }`}
+            >
+              <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2 border-b border-[var(--sv-border-subtle)]">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--sv-gold)] min-w-0">
+                  <ListVideo className="w-4 h-4 shrink-0" />
+                  <span className="truncate">
+                    Playlist Queue
+                    {activePlaylistQueue?.tracks.length
+                      ? ` (${Math.min(activePlaylistTrackIdx + 1, activePlaylistQueue.tracks.length)}/${activePlaylistQueue.tracks.length})`
+                      : ''}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleStepSaved(-1, true)}
+                    className="min-h-[34px] px-2.5 rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface)] text-[11px] font-medium text-[var(--sv-text)] hover:text-[var(--sv-gold)] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <SkipBack className="w-3 h-3" />
+                    <span>Prev</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleStepSaved(1, true)}
+                    className="min-h-[34px] px-2.5 rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface)] text-[11px] font-medium text-[var(--sv-text)] hover:text-[var(--sv-gold)] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Next</span>
+                    <SkipForward className="w-3 h-3" />
+                  </button>
+                </div>
               </div>
-            ) : upNextLabel ? (
-              <span className="truncate block">
-                <strong className="text-[var(--sv-gold)] font-medium">Up Next (Auto-Play):</strong>{' '}
-                {upNextLabel}
-              </span>
-            ) : (
-              <span>
-                {matchedBgStream
-                  ? 'Background MP3 stream ready — automatically takes over if your phone pauses YouTube video when minimized.'
-                  : 'YouTube plays across Lyrics, Index & desktop tabs. For minimized phone & screen-off play, use Background MP3 or tracks 01–69.'}
-              </span>
-            )}
+
+              {playlistQueueLoading ? (
+                <div className="p-4 flex items-center justify-center gap-2 text-xs text-[var(--sv-text-muted)]">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--sv-accent)]" />
+                  <span>Loading playlist tracks...</span>
+                </div>
+              ) : activePlaylistQueue && activePlaylistQueue.tracks.length > 0 ? (
+                <div className="max-h-[220px] overflow-y-auto divide-y divide-[var(--sv-border-subtle)]">
+                  {activePlaylistQueue.tracks.map((track, idx) => {
+                    const isTrackActive = idx === activePlaylistTrackIdx;
+                    return (
+                      <button
+                        key={`${track.videoId}-${idx}`}
+                        type="button"
+                        onClick={() => handlePlayPlaylistTrackAt(idx, track)}
+                        className={`w-full text-left px-4 py-2.5 flex items-center gap-3 transition-colors cursor-pointer ${
+                          isTrackActive
+                            ? 'bg-[var(--sv-surface-alt)]'
+                            : 'hover:bg-[var(--sv-surface-hover)]'
+                        }`}
+                      >
+                        <span
+                          className={`w-6 text-center font-mono text-[11px] tabular-nums shrink-0 ${
+                            isTrackActive
+                              ? 'text-[var(--sv-accent)] font-bold'
+                              : 'text-[var(--sv-text-subtle)]'
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                        <div className="w-12 aspect-video rounded overflow-hidden shrink-0 bg-black/40 border border-[var(--sv-border-subtle)]">
+                          <img
+                            src={track.thumbnailUrl}
+                            alt={track.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div
+                            className={`text-xs font-medium truncate ${
+                              isTrackActive
+                                ? 'text-[var(--sv-gold)]'
+                                : 'text-[var(--sv-text-strong)]'
+                            }`}
+                          >
+                            {track.title}
+                          </div>
+                          {track.duration && (
+                            <div className="text-[11px] font-mono text-[var(--sv-text-subtle)] tabular-nums">
+                              {track.duration}
+                            </div>
+                          )}
+                        </div>
+                        {isTrackActive && (
+                          <span className="text-[11px] font-semibold text-[var(--sv-accent)] shrink-0">
+                            Playing
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="px-4 py-3 text-xs text-[var(--sv-text-muted)]">
+                  Full playlist queued — videos play one after another automatically. Use Prev / Next to skip.
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className={fullFooterClass}>
+            <div className="min-w-0 flex-1">
+              {bgAutoHandoffNotice && activeAudioTrack ? (
+                <span className="text-[var(--sv-success)] block">
+                  Kept playing via Background MP3 while app was minimized (tap &ldquo;Back to Video&rdquo; anytime).
+                </span>
+              ) : bgResumedNotice && !activeAudioTrack ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[var(--sv-gold)]">
+                    Mobile OS paused YouTube in background. Tap to continue with Background MP3:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSwitchToBackgroundAudio}
+                    disabled={switchingToAudio}
+                    className="px-2.5 py-1 rounded-md bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] text-[11px] font-semibold cursor-pointer shrink-0"
+                  >
+                    {switchingToAudio ? 'Loading MP3...' : 'Play Background MP3'}
+                  </button>
+                </div>
+              ) : upNextLabel ? (
+                <span className="truncate block">
+                  <strong className="text-[var(--sv-gold)] font-medium">Up Next:</strong>{' '}
+                  {upNextLabel}
+                </span>
+              ) : (
+                <span>
+                  {matchedBgStream
+                    ? 'Background MP3 stream ready for automatic mobile handoff.'
+                    : 'Use Videos, Playlists, Channels, or Background MP3 below.'}
+                </span>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Live Search, Background Audio (MP3), Paste Link & Saved Library */}
+      {/* Search-First Discovery Card (Videos, Playlists, Channels, Background MP3, Paste Link) */}
       <div className={searchSectionsClass}>
-        <div className="sv-panel rounded-[22px] p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-0.5 p-1 rounded-xl bg-[var(--sv-surface-inset)]">
-              <button
-                type="button"
-                onClick={() => setInputMode('search')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
-                  inputMode === 'search'
-                    ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
-                    : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)]'
-                }`}
-              >
-                <Youtube className="w-3.5 h-3.5" />
-                <span>YouTube</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setInputMode('audio')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
-                  inputMode === 'audio'
-                    ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
-                    : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)]'
-                }`}
-              >
-                <Radio className="w-3.5 h-3.5" />
-                <span>Background MP3</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setInputMode('url')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
-                  inputMode === 'url'
-                    ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
-                    : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)]'
-                }`}
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                <span>Paste Link</span>
-              </button>
+        <div className="sv-panel rounded-[22px] p-4 sm:p-6 space-y-4">
+          {/* Compact Top Bar: Quick Mode Switch + Background/Voice Settings */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--sv-surface-inset)] overflow-x-auto max-w-full">
+              {(
+                [
+                  { id: 'videos', label: 'Videos', icon: Youtube },
+                  { id: 'playlists', label: 'Playlists', icon: ListVideo },
+                  { id: 'channels', label: 'Channels', icon: Users },
+                  { id: 'audio', label: 'BG MP3', icon: Radio },
+                  { id: 'url', label: 'Link', icon: Link2 },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = inputMode === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => handleSwitchInputMode(tab.id)}
+                    className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                        : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            <button
-              type="button"
-              onClick={() => runSearch(`${activeTrack.titleEnglish} bhajan`)}
-              className="text-xs font-medium text-[var(--sv-gold)] hover:text-[var(--sv-text-strong)] inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span>Find &ldquo;{activeTrack.titleEnglish}&rdquo;</span>
-            </button>
+            {!hasActiveMedia && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={bgPlaybackMode}
+                  onClick={() => setBgPlaybackMode((v) => !v)}
+                  className="min-h-[36px] px-2.5 rounded-lg border border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] text-[11px] font-medium text-[var(--sv-text)] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Headphones className="w-3.5 h-3.5 text-[var(--sv-gold)]" />
+                  <span>BG: {bgPlaybackMode ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoPlayEnabled}
+                  onClick={() => setAutoPlayEnabled((v) => !v)}
+                  className="min-h-[36px] px-2.5 rounded-lg border border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] text-[11px] font-medium text-[var(--sv-text)] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Repeat className="w-3.5 h-3.5 text-[var(--sv-gold)]" />
+                  <span>Auto: {autoPlayEnabled ? 'ON' : 'OFF'}</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {inputMode !== 'url' ? (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
+              {/* Search Box + Voice Mic Button */}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -2217,7 +2849,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                 }}
                 className="relative"
               >
-                <div className="flex gap-2">
+                <div className="flex items-center gap-2">
                   <div className="relative flex-1 min-w-0">
                     <Search className="w-4 h-4 text-[var(--sv-text-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
@@ -2249,12 +2881,8 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                         setSearchQuery(e.target.value);
                         setActiveSuggestIdx(-1);
                       }}
-                      placeholder={
-                        inputMode === 'audio'
-                          ? 'Search background-safe MP3 bhajans (e.g. Hanuman Chalisa, Ramchandra Kripalu)...'
-                          : 'Type bhajan name (e.g. Namami Shambhu, Joi Joi Pyaro Kare)...'
-                      }
-                      className="w-full min-h-[46px] pl-10 pr-10 rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface-inset)] text-sm text-[var(--sv-text)] placeholder:text-[var(--sv-text-subtle)] focus:outline-none focus:border-[var(--sv-border-strong)]"
+                      placeholder={searchPlaceholder}
+                      className="w-full min-h-[48px] pl-10 pr-10 rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface-inset)] text-sm text-[var(--sv-text)] placeholder:text-[var(--sv-text-subtle)] focus:outline-none focus:border-[var(--sv-border-strong)]"
                     />
                     {searchQuery && (
                       <button
@@ -2266,17 +2894,44 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                           setShowSuggestions(false);
                         }}
                         aria-label="Clear search"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] cursor-pointer"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     )}
                   </div>
 
+                  {/* Voice Mic Button */}
+                  <button
+                    type="button"
+                    onClick={toggleVoiceSearch}
+                    aria-label={isListening ? 'Stop voice search' : 'Search by voice'}
+                    title={
+                      speechSupported
+                        ? `Voice search (${speechLang === 'hi-IN' ? 'Hindi' : 'English'})`
+                        : 'Voice search'
+                    }
+                    className={`min-h-[48px] min-w-[48px] px-3 rounded-xl border flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                      isListening
+                        ? 'border-[var(--sv-accent)] bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                        : 'border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)]'
+                    }`}
+                  >
+                    {isListening ? (
+                      <MicOff className="w-4 h-4" />
+                    ) : (
+                      <Mic className="w-4 h-4" />
+                    )}
+                    <span className="hidden md:inline text-xs font-semibold">
+                      {isListening ? 'Stop' : 'Mic'}
+                    </span>
+                  </button>
+
                   <button
                     type="submit"
                     disabled={isSearching || !searchQuery.trim()}
-                    className="min-h-[46px] px-4 rounded-xl bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold text-sm hover:bg-[var(--sv-accent-hover)] disabled:opacity-50 inline-flex items-center gap-2 shrink-0 cursor-pointer"
+                    aria-label="Search YouTube"
+                    className="min-h-[48px] px-4 rounded-xl bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold text-sm hover:bg-[var(--sv-accent-hover)] disabled:opacity-50 inline-flex items-center gap-2 shrink-0 cursor-pointer"
                   >
                     {isSearching ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -2313,20 +2968,70 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                 )}
               </form>
 
-              {/* Quick Topic Links */}
-              <div className="flex flex-wrap gap-1.5">
-                {QUICK_SEARCH_TOPICS.map((topic) => (
+              {/* Active Voice Listening Strip / Compact Utility Row */}
+              {isListening ? (
+                <div className="rounded-xl border border-[var(--sv-border-strong)] bg-[var(--sv-surface-inset)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs text-[var(--sv-gold)] font-medium">
+                    <Mic className="w-4 h-4 text-[var(--sv-accent)]" />
+                    <span>
+                      Listening ({speechLang === 'hi-IN' ? 'Hindi' : 'English'})... Speak bhajan or channel name
+                    </span>
+                  </div>
                   <button
-                    key={topic.label}
                     type="button"
-                    onClick={() => void runSearch(topic.query)}
-                    className="min-h-[34px] px-3 rounded-lg bg-[var(--sv-surface-alt)] text-xs font-medium text-[var(--sv-text-body)] hover:bg-[var(--sv-surface-hover)] hover:text-[var(--sv-gold)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    onClick={toggleVoiceSearch}
+                    className="min-h-[32px] px-2.5 rounded-lg bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] text-xs font-semibold cursor-pointer"
                   >
-                    <Search className="w-3 h-3 text-[var(--sv-gold)] opacity-80" />
-                    <span>{topic.label}</span>
+                    Stop
                   </button>
-                ))}
-              </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => void runSearch(`${activeTrack.titleEnglish} bhajan`)}
+                    className="text-xs font-medium text-[var(--sv-gold)] hover:text-[var(--sv-text-strong)] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer min-h-[32px]"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    <span>Find &ldquo;{activeTrack.titleEnglish}&rdquo;</span>
+                  </button>
+
+                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--sv-text-muted)]">
+                    <span>Voice:</span>
+                    <button
+                      type="button"
+                      onClick={() => setSpeechLang((l) => (l === 'hi-IN' ? 'en-IN' : 'hi-IN'))}
+                      className="min-h-[30px] px-2.5 rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface-inset)] font-mono font-semibold text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] cursor-pointer"
+                      title="Switch microphone language between Hindi and English"
+                    >
+                      {speechLang === 'hi-IN' ? 'HI / हिन्दी' : 'EN / English'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {voiceError && (
+                <p className="text-xs text-[var(--sv-notice-text)] bg-[var(--sv-notice-bg)] border border-[var(--sv-notice-border)] rounded-lg px-3 py-2">
+                  {voiceError}
+                </p>
+              )}
+
+              {/* Quick Topic Shortcuts (shown cleanly before first search, or compactly in Videos) */}
+              {!isSearching && !lastSearched && !channelDetail && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {QUICK_SEARCH_TOPICS.map((topic) => (
+                    <button
+                      key={topic.label}
+                      type="button"
+                      onClick={() => void runSearch(topic.query)}
+                      className="min-h-[38px] px-3 rounded-xl bg-[var(--sv-surface-alt)] border border-[var(--sv-border-subtle)] text-xs font-medium text-[var(--sv-text-body)] hover:bg-[var(--sv-surface-hover)] hover:text-[var(--sv-gold)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    >
+                      <Search className="w-3 h-3 text-[var(--sv-gold)] opacity-80" />
+                      <span>{topic.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {searchError && (
                 <p className="text-xs text-[var(--sv-notice-text)] bg-[var(--sv-notice-bg)] border border-[var(--sv-notice-border)] rounded-lg px-3 py-2">
@@ -2337,108 +3042,254 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
               {isSearching && (
                 <div className="py-8 flex items-center justify-center gap-2.5 text-sm text-[var(--sv-text-muted)]">
                   <Loader2 className="w-4 h-4 animate-spin text-[var(--sv-accent)]" />
-                  <span>Finding YouTube videos &amp; background MP3 streams...</span>
+                  <span>
+                    {inputMode === 'channels'
+                      ? 'Searching YouTube channels...'
+                      : inputMode === 'playlists'
+                        ? 'Searching YouTube playlists...'
+                        : inputMode === 'audio'
+                          ? 'Finding background MP3 streams...'
+                          : 'Searching YouTube videos...'}
+                  </span>
                 </div>
               )}
 
-              {/* Matching Built-in Background Tracks (always work with app minimized & screen off!) */}
-              {!isSearching && matchedCatalogTracks.length > 0 && onPlayCatalogTrack && (
-                <div className="rounded-xl border border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] p-3.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-[var(--sv-gold)] inline-flex items-center gap-1.5">
-                      <Disc3 className="w-3.5 h-3.5" />
-                      Built-in Background Tracks (Works Offline &amp; Screen Off)
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {matchedCatalogTracks.map((track) => (
-                      <button
-                        key={track.id}
-                        type="button"
-                        onClick={() => {
-                          stopBgAudio(true);
-                          shouldBePlayingRef.current = false;
-                          youtubeKeepAlive.stop();
-                          setYtPlaying(false);
-                          try {
-                            ytPlayerRef.current?.pauseVideo();
-                          } catch {
-                            // ignore
-                          }
-                          onPlayCatalogTrack(track);
-                        }}
-                        className="min-h-[38px] px-3 rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface)] hover:bg-[var(--sv-surface-hover)] text-xs font-medium text-[var(--sv-text-strong)] inline-flex items-center gap-2 cursor-pointer transition-colors"
-                      >
-                        <Play className="w-3 h-3 fill-current text-[var(--sv-accent)]" />
-                        <span>
-                          {track.code} · {track.titleEnglish}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Background Audio (MP3) Stream Results */}
-              {!isSearching && (inputMode === 'audio' || audioResults.length > 0) && (
-                <div className="space-y-2">
-                  {audioResults.length > 0 ? (
-                    <>
-                      <div className="flex items-center justify-between gap-2 text-xs text-[var(--sv-text-muted)]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Radio className="w-3.5 h-3.5 text-[var(--sv-success)]" />
-                          <span>
-                            Background-Safe MP3 Streams ({audioResults.length}) — plays with app minimized
-                          </span>
-                        </span>
+              {/* VIDEOS MODE RESULTS */}
+              {inputMode === 'videos' && !isSearching && (
+                <>
+                  {/* Compact Background MP3 + Built-in Track Shortcut Bar */}
+                  {(audioResults.length > 0 || (matchedCatalogTracks.length > 0 && onPlayCatalogTrack)) && (
+                    <div className="rounded-xl border border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {audioResults.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setInputMode('audio')}
+                            className="min-h-[34px] px-3 rounded-lg bg-[var(--sv-surface)] border border-[var(--sv-border)] text-xs font-medium text-[var(--sv-success)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Radio className="w-3.5 h-3.5" />
+                            <span>{audioResults.length} Screen-Off MP3 Streams</span>
+                          </button>
+                        )}
+                        {matchedCatalogTracks.slice(0, 2).map((track) => (
+                          <button
+                            key={track.id}
+                            type="button"
+                            onClick={() => {
+                              stopBgAudio(true);
+                              shouldBePlayingRef.current = false;
+                              youtubeKeepAlive.stop();
+                              setYtPlaying(false);
+                              try {
+                                ytPlayerRef.current?.pauseVideo();
+                              } catch {
+                                // ignore
+                              }
+                              onPlayCatalogTrack?.(track);
+                            }}
+                            className="min-h-[34px] px-3 rounded-lg bg-[var(--sv-surface)] border border-[var(--sv-border-subtle)] text-xs font-medium text-[var(--sv-text-strong)] hover:text-[var(--sv-gold)] inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Disc3 className="w-3.5 h-3.5 text-[var(--sv-gold)]" />
+                            <span>
+                              {track.code} · {track.titleEnglish}
+                            </span>
+                          </button>
+                        ))}
                       </div>
+                    </div>
+                  )}
+
+                  {lastSearched && searchResults.length === 0 && !searchError && (
+                    <div className="py-6 text-center text-sm text-[var(--sv-text-muted)]">
+                      No YouTube videos found for &ldquo;{lastSearched}&rdquo;. Try another phrase.
+                    </div>
+                  )}
+
+                  {searchResults.length > 0 && (
+                    <div className="pt-1 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs text-[var(--sv-text-muted)]">
+                        <span>
+                          Videos ({searchResults.length} for &ldquo;{lastSearched}&rdquo;)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchResults([]);
+                            setAudioResults([]);
+                            setLastSearched('');
+                          }}
+                          className="text-[var(--sv-gold)] hover:text-[var(--sv-text-strong)] cursor-pointer shrink-0"
+                        >
+                          Clear
+                        </button>
+                      </div>
+
                       <div className="divide-y divide-[var(--sv-border-subtle)] rounded-xl border border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] overflow-hidden">
-                        {audioResults.map((track) => {
-                          const isCurrent = activeAudioTrack?.id === track.id;
+                        {searchResults.map((video) => {
+                          const isCurrent =
+                            !activeAudioTrack &&
+                            selectedItem?.kind === 'video' &&
+                            selectedItem.embedId === video.videoId;
+                          const alreadySaved = savedItems.some(
+                            (i) => i.kind === 'video' && i.embedId === video.videoId
+                          );
+                          const thumbBroken = brokenThumbs.has(video.videoId);
+
                           return (
                             <button
-                              key={track.id}
+                              key={video.videoId}
                               type="button"
-                              onClick={() => playBgAudioTrack(track, audioResults)}
+                              onClick={() => handlePlaySearchResult(video)}
                               className={`w-full text-left flex items-center gap-3 p-3 transition-colors cursor-pointer ${
                                 isCurrent
                                   ? 'bg-[var(--sv-surface-alt)]'
                                   : 'hover:bg-[var(--sv-surface-hover)]'
                               }`}
                             >
-                              <div className="w-11 h-11 rounded-lg overflow-hidden shrink-0 bg-[var(--sv-surface)] border border-[var(--sv-border-subtle)] flex items-center justify-center">
-                                {track.artworkUrl ? (
+                              <div className="relative w-28 sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 bg-black/40 border border-[var(--sv-border-subtle)] flex items-center justify-center">
+                                {!thumbBroken ? (
                                   <img
-                                    src={track.artworkUrl}
-                                    alt={track.title}
+                                    src={video.thumbnailUrl}
+                                    alt={video.title}
+                                    referrerPolicy="no-referrer"
+                                    onError={() =>
+                                      setBrokenThumbs((prev) => new Set(prev).add(video.videoId))
+                                    }
                                     className="w-full h-full object-cover"
                                   />
                                 ) : (
-                                  <Music2 className="w-5 h-5 text-[var(--sv-gold)]" />
+                                  <Youtube className="w-6 h-6 text-[var(--sv-gold)] opacity-70" />
                                 )}
+                                <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 font-mono text-[10px] font-medium text-[#FFF4DF] tabular-nums">
+                                  {video.duration}
+                                </span>
                               </div>
+
                               <div className="min-w-0 flex-1">
-                                <div className="text-sm font-medium text-[var(--sv-text-strong)] truncate">
-                                  {track.title}
+                                <div className="text-sm font-medium text-[var(--sv-text-strong)] line-clamp-2 leading-snug">
+                                  {video.title}
                                 </div>
-                                <div className="mt-0.5 text-xs text-[var(--sv-text-muted)] truncate flex items-center gap-1.5">
-                                  <span className="truncate">{track.artist}</span>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="text-[var(--sv-success)] shrink-0">
-                                    {track.source === 'audius' ? 'Audius MP3' : 'Archive MP3'}
-                                  </span>
-                                  {track.durationSec > 0 && (
+                                <div className="mt-1 text-xs text-[var(--sv-text-muted)] truncate flex items-center gap-1.5">
+                                  <span className="truncate">{video.channel}</span>
+                                  {video.viewCount && (
                                     <>
                                       <span aria-hidden="true">·</span>
-                                      <span className="font-mono tabular-nums shrink-0">
-                                        {formatDuration(track.durationSec)}
-                                      </span>
+                                      <span className="shrink-0">{video.viewCount}</span>
+                                    </>
+                                  )}
+                                  {alreadySaved && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="text-[var(--sv-success)] shrink-0">Saved</span>
                                     </>
                                   )}
                                 </div>
                               </div>
+
                               <div
-                                className={`min-h-[38px] px-3 rounded-lg shrink-0 inline-flex items-center gap-1 text-xs font-semibold ${
+                                className={`min-h-[40px] px-3 rounded-xl shrink-0 inline-flex items-center gap-1 text-xs font-semibold ${
+                                  isCurrent
+                                    ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                                    : 'border border-[var(--sv-border-strong)] bg-[var(--sv-surface)] text-[var(--sv-gold)]'
+                                }`}
+                              >
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                                <span className="hidden sm:inline">{isCurrent ? 'Playing' : 'Play'}</span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* PLAYLISTS MODE RESULTS */}
+              {inputMode === 'playlists' && !isSearching && (
+                <>
+                  {lastSearched && playlistResults.length === 0 && !searchError && (
+                    <div className="py-6 text-center text-sm text-[var(--sv-text-muted)]">
+                      No YouTube playlists found for &ldquo;{lastSearched}&rdquo;. Try another phrase or browse a Channel.
+                    </div>
+                  )}
+
+                  {!lastSearched && playlistResults.length === 0 && (
+                    <div className="py-4 text-center text-xs text-[var(--sv-text-muted)]">
+                      Search above or tap a quick topic to find complete YouTube bhajan &amp; katha playlists.
+                    </div>
+                  )}
+
+                  {playlistResults.length > 0 && (
+                    <div className="pt-1 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs text-[var(--sv-text-muted)]">
+                        <span>
+                          Complete Playlists ({playlistResults.length} for &ldquo;{lastSearched}&rdquo;)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setPlaylistResults([])}
+                          className="text-[var(--sv-gold)] hover:text-[var(--sv-text-strong)] cursor-pointer shrink-0"
+                        >
+                          Clear
+                        </button>
+                      </div>
+
+                      <div className="divide-y divide-[var(--sv-border-subtle)] rounded-xl border border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] overflow-hidden">
+                        {playlistResults.map((pl) => {
+                          const isCurrent =
+                            !activeAudioTrack &&
+                            selectedItem?.kind === 'playlist' &&
+                            selectedItem.embedId === pl.playlistId;
+
+                          return (
+                            <button
+                              key={pl.playlistId}
+                              type="button"
+                              onClick={() =>
+                                handlePlayCompletePlaylist(
+                                  pl.playlistId,
+                                  pl.title,
+                                  `https://www.youtube.com/playlist?list=${pl.playlistId}`
+                                )
+                              }
+                              className={`w-full text-left flex items-center gap-3 p-3 transition-colors cursor-pointer ${
+                                isCurrent
+                                  ? 'bg-[var(--sv-surface-alt)]'
+                                  : 'hover:bg-[var(--sv-surface-hover)]'
+                              }`}
+                            >
+                              <div className="relative w-28 sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 bg-black/40 border border-[var(--sv-border-subtle)] flex items-center justify-center">
+                                {pl.thumbnailUrl && !brokenThumbs.has(pl.playlistId) ? (
+                                  <img
+                                    src={pl.thumbnailUrl}
+                                    alt={pl.title}
+                                    referrerPolicy="no-referrer"
+                                    onError={() =>
+                                      setBrokenThumbs((prev) => new Set(prev).add(pl.playlistId))
+                                    }
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <ListVideo className="w-6 h-6 text-[var(--sv-gold)] opacity-80" />
+                                )}
+                                <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/85 font-mono text-[10px] font-medium text-[#FFF4DF] inline-flex items-center gap-1">
+                                  <ListVideo className="w-2.5 h-2.5" />
+                                  <span>{pl.videoCount}</span>
+                                </span>
+                              </div>
+
+                              <div className="min-w-0 flex-1">
+                                <div className="text-sm font-medium text-[var(--sv-text-strong)] line-clamp-2 leading-snug">
+                                  {pl.title}
+                                </div>
+                                <div className="mt-1 text-xs text-[var(--sv-text-muted)] truncate">
+                                  {pl.channel} · Full Playlist
+                                </div>
+                              </div>
+
+                              <div
+                                className={`min-h-[40px] px-3 rounded-xl shrink-0 inline-flex items-center gap-1.5 text-xs font-semibold ${
                                   isCurrent
                                     ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
                                     : 'border border-[var(--sv-border-strong)] bg-[var(--sv-surface)] text-[var(--sv-gold)]'
@@ -2446,127 +3297,402 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                               >
                                 <Play className="w-3.5 h-3.5 fill-current" />
                                 <span className="hidden sm:inline">
-                                  {isCurrent ? 'Playing' : 'Play MP3'}
+                                  {isCurrent ? 'Playing' : 'Play All'}
                                 </span>
                               </div>
                             </button>
                           );
                         })}
                       </div>
-                    </>
-                  ) : (
-                    inputMode === 'audio' &&
-                    lastSearched && (
-                      <div className="py-5 text-center text-xs text-[var(--sv-text-muted)]">
-                        No direct MP3 streams matched &ldquo;{lastSearched}&rdquo;. Try a shorter title like &ldquo;Hanuman Chalisa&rdquo;, &ldquo;Ramchandra Kripalu&rdquo;, or play a built-in track above.
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* CHANNELS MODE (Search Results & Channel Drill-Down) */}
+              {inputMode === 'channels' && !isSearching && (
+                <div className="space-y-3">
+                  {channelError && (
+                    <p className="text-xs text-[var(--sv-notice-text)] bg-[var(--sv-notice-bg)] border border-[var(--sv-notice-border)] rounded-lg px-3 py-2">
+                      {channelError}
+                    </p>
+                  )}
+
+                  {channelLoading && (
+                    <div className="py-8 flex items-center justify-center gap-2 text-sm text-[var(--sv-text-muted)]">
+                      <Loader2 className="w-4 h-4 animate-spin text-[var(--sv-accent)]" />
+                      <span>Loading channel videos &amp; playlists...</span>
+                    </div>
+                  )}
+
+                  {!channelLoading && channelDetail ? (
+                    <div className="space-y-3">
+                      <button
+                        type="button"
+                        onClick={() => setChannelDetail(null)}
+                        className="min-h-[38px] px-3 rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface-inset)] text-xs font-medium text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Back to Channel Search</span>
+                      </button>
+
+                      {/* Channel Header Card */}
+                      <div className="rounded-xl border border-[var(--sv-border-strong)] bg-[var(--sv-surface-inset)] p-4 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="w-14 h-14 rounded-full overflow-hidden shrink-0 border border-[var(--sv-border)] bg-[var(--sv-surface)] flex items-center justify-center">
+                            {channelDetail.channel.thumbnailUrl ? (
+                              <img
+                                src={channelDetail.channel.thumbnailUrl}
+                                alt={channelDetail.channel.title}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Users className="w-6 h-6 text-[var(--sv-gold)]" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <h3 className="text-base font-semibold text-[var(--sv-text-strong)] truncate">
+                              {channelDetail.channel.title}
+                            </h3>
+                            <p className="text-xs text-[var(--sv-text-muted)] truncate">
+                              {[channelDetail.channel.handle, channelDetail.channel.subscriberCount]
+                                .filter(Boolean)
+                                .join(' · ') || 'YouTube Channel'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {channelDetail.uploadsPlaylistId && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handlePlayCompletePlaylist(
+                                channelDetail.uploadsPlaylistId!,
+                                `${channelDetail.channel.title} — All Videos`,
+                                channelDetail.channel.canonicalUrl
+                              )
+                            }
+                            className="min-h-[42px] px-4 rounded-xl bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] text-xs font-semibold hover:bg-[var(--sv-accent-hover)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                          >
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                            <span>Play All Channel Videos</span>
+                          </button>
+                        )}
                       </div>
-                    )
+
+                      {/* Channel Sub-tabs: Videos vs Playlists */}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setChannelSubTab('videos')}
+                          className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold cursor-pointer ${
+                            channelSubTab === 'videos'
+                              ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                              : 'bg-[var(--sv-surface-inset)] text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)]'
+                          }`}
+                        >
+                          Videos ({channelDetail.videos.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setChannelSubTab('playlists')}
+                          className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold cursor-pointer ${
+                            channelSubTab === 'playlists'
+                              ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                              : 'bg-[var(--sv-surface-inset)] text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)]'
+                          }`}
+                        >
+                          Playlists ({channelDetail.playlists.length})
+                        </button>
+                      </div>
+
+                      {channelSubTab === 'videos' ? (
+                        channelDetail.videos.length === 0 ? (
+                          <p className="py-4 text-center text-xs text-[var(--sv-text-muted)]">
+                            No public videos listed on this channel.
+                          </p>
+                        ) : (
+                          <div className="divide-y divide-[var(--sv-border-subtle)] rounded-xl border border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] overflow-hidden">
+                            {channelDetail.videos.map((video) => (
+                              <button
+                                key={video.videoId}
+                                type="button"
+                                onClick={() => handlePlaySearchResult(video)}
+                                className="w-full text-left flex items-center gap-3 p-3 hover:bg-[var(--sv-surface-hover)] transition-colors cursor-pointer"
+                              >
+                                <div className="relative w-24 sm:w-28 aspect-video rounded-lg overflow-hidden shrink-0 bg-black/40 border border-[var(--sv-border-subtle)]">
+                                  <img
+                                    src={video.thumbnailUrl}
+                                    alt={video.title}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                  <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 font-mono text-[10px] text-[#FFF4DF] tabular-nums">
+                                    {video.duration}
+                                  </span>
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-sm font-medium text-[var(--sv-text-strong)] line-clamp-2 leading-snug">
+                                    {video.title}
+                                  </div>
+                                  {video.viewCount && (
+                                    <div className="mt-1 text-xs text-[var(--sv-text-muted)] truncate">
+                                      {video.viewCount}
+                                    </div>
+                                  )}
+                                </div>
+                                <Play className="w-4 h-4 text-[var(--sv-gold)] shrink-0" />
+                              </button>
+                            ))}
+                          </div>
+                        )
+                      ) : channelDetail.playlists.length === 0 ? (
+                        <p className="py-4 text-center text-xs text-[var(--sv-text-muted)]">
+                          No public playlists listed on this channel. Use &ldquo;Play All Channel Videos&rdquo; above to play all uploads.
+                        </p>
+                      ) : (
+                        <div className="divide-y divide-[var(--sv-border-subtle)] rounded-xl border border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] overflow-hidden">
+                          {channelDetail.playlists.map((pl) => (
+                            <button
+                              key={pl.playlistId}
+                              type="button"
+                              onClick={() =>
+                                handlePlayCompletePlaylist(
+                                  pl.playlistId,
+                                  pl.title,
+                                  `https://www.youtube.com/playlist?list=${pl.playlistId}`
+                                )
+                              }
+                              className="w-full text-left flex items-center gap-3 p-3 hover:bg-[var(--sv-surface-hover)] transition-colors cursor-pointer"
+                            >
+                              <div className="relative w-24 sm:w-28 aspect-video rounded-lg overflow-hidden shrink-0 bg-black/40 border border-[var(--sv-border-subtle)] flex items-center justify-center">
+                                {pl.thumbnailUrl ? (
+                                  <img
+                                    src={pl.thumbnailUrl}
+                                    alt={pl.title}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <ListVideo className="w-5 h-5 text-[var(--sv-gold)]" />
+                                )}
+                                <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/85 font-mono text-[10px] text-[#FFF4DF]">
+                                  {pl.videoCount}
+                                </span>
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-sm font-medium text-[var(--sv-text-strong)] line-clamp-2">
+                                  {pl.title}
+                                </div>
+                                <div className="mt-1 text-xs text-[var(--sv-text-muted)]">
+                                  Complete Playlist
+                                </div>
+                              </div>
+                              <div className="min-h-[38px] px-3 rounded-xl border border-[var(--sv-border-strong)] bg-[var(--sv-surface)] text-xs font-semibold text-[var(--sv-gold)] inline-flex items-center gap-1 shrink-0">
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                                <span className="hidden sm:inline">Play All</span>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      {lastSearched && channelResults.length === 0 && !searchError && (
+                        <div className="py-6 text-center text-sm text-[var(--sv-text-muted)]">
+                          No YouTube channels found for &ldquo;{lastSearched}&rdquo;.
+                        </div>
+                      )}
+
+                      {!lastSearched && channelResults.length === 0 && (
+                        <div className="py-4 text-center text-xs text-[var(--sv-text-muted)]">
+                          Search any devotional channel (e.g. T-Series Bhakti Sagar, Rajshri Soul) to browse its videos, playlists, or play all uploads.
+                        </div>
+                      )}
+
+                      {channelResults.length > 0 && (
+                        <div className="divide-y divide-[var(--sv-border-subtle)] rounded-xl border border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] overflow-hidden">
+                          {channelResults.map((ch) => {
+                            const uploadsId = ch.channelId.startsWith('UC')
+                              ? `UU${ch.channelId.slice(2)}`
+                              : null;
+                            return (
+                              <div
+                                key={ch.channelId}
+                                className="flex flex-wrap sm:flex-nowrap items-center gap-3 p-3.5 hover:bg-[var(--sv-surface-hover)] transition-colors"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => void handleOpenChannel(ch)}
+                                  className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
+                                >
+                                  <div className="w-12 h-12 rounded-full overflow-hidden shrink-0 border border-[var(--sv-border)] bg-[var(--sv-surface)] flex items-center justify-center">
+                                    {ch.thumbnailUrl && !brokenThumbs.has(ch.channelId) ? (
+                                      <img
+                                        src={ch.thumbnailUrl}
+                                        alt={ch.title}
+                                        referrerPolicy="no-referrer"
+                                        onError={() =>
+                                          setBrokenThumbs((prev) => new Set(prev).add(ch.channelId))
+                                        }
+                                        className="w-full h-full object-cover"
+                                      />
+                                    ) : (
+                                      <Users className="w-5 h-5 text-[var(--sv-gold)]" />
+                                    )}
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-sm font-semibold text-[var(--sv-text-strong)] truncate">
+                                      {ch.title}
+                                    </div>
+                                    <div className="mt-0.5 text-xs text-[var(--sv-text-muted)] truncate">
+                                      {[ch.handle, ch.subscriberCount].filter(Boolean).join(' · ') ||
+                                        'YouTube Channel'}
+                                    </div>
+                                  </div>
+                                </button>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleOpenChannel(ch)}
+                                    className="min-h-[38px] px-3 rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface)] text-xs font-medium text-[var(--sv-gold)] hover:bg-[var(--sv-surface-alt)] cursor-pointer"
+                                  >
+                                    Browse
+                                  </button>
+                                  {uploadsId && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handlePlayCompletePlaylist(
+                                          uploadsId,
+                                          `${ch.title} — All Videos`,
+                                          ch.canonicalUrl
+                                        )
+                                      }
+                                      className="min-h-[38px] px-3 rounded-xl bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] text-xs font-semibold hover:bg-[var(--sv-accent-hover)] inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Play className="w-3.5 h-3.5 fill-current" />
+                                      <span>Play All</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}
 
-              {/* YouTube Video Search Results */}
-              {inputMode === 'search' && !isSearching && lastSearched && searchResults.length === 0 && !searchError && (
-                <div className="py-6 text-center text-sm text-[var(--sv-text-muted)]">
-                  No YouTube videos found for &ldquo;{lastSearched}&rdquo;. Try another phrase.
-                </div>
-              )}
-
-              {inputMode === 'search' && !isSearching && searchResults.length > 0 && (
-                <div className="pt-1 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-xs text-[var(--sv-text-muted)]">
-                    <span>
-                      YouTube Videos ({searchResults.length} results for &ldquo;{lastSearched}&rdquo;)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchResults([]);
-                        setAudioResults([]);
-                        setLastSearched('');
-                      }}
-                      className="text-[var(--sv-gold)] hover:text-[var(--sv-text-strong)] cursor-pointer shrink-0"
-                    >
-                      Clear
-                    </button>
-                  </div>
-
-                  <div className="divide-y divide-[var(--sv-border-subtle)] rounded-xl border border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] overflow-hidden">
-                    {searchResults.map((video) => {
-                      const isCurrent =
-                        !activeAudioTrack &&
-                        selectedItem?.kind === 'video' &&
-                        selectedItem.embedId === video.videoId;
-                      const alreadySaved = savedItems.some(
-                        (i) => i.kind === 'video' && i.embedId === video.videoId
-                      );
-                      const thumbBroken = brokenThumbs.has(video.videoId);
-
-                      return (
-                        <button
-                          key={video.videoId}
-                          type="button"
-                          onClick={() => handlePlaySearchResult(video)}
-                          className={`w-full text-left flex items-center gap-3 p-3 transition-colors cursor-pointer ${
-                            isCurrent
-                              ? 'bg-[var(--sv-surface-alt)]'
-                              : 'hover:bg-[var(--sv-surface-hover)]'
-                          }`}
-                        >
-                          <div className="relative w-28 sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 bg-black/40 border border-[var(--sv-border-subtle)] flex items-center justify-center">
-                            {!thumbBroken ? (
-                              <img
-                                src={video.thumbnailUrl}
-                                alt={video.title}
-                                referrerPolicy="no-referrer"
-                                onError={() =>
-                                  setBrokenThumbs((prev) => new Set(prev).add(video.videoId))
-                                }
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <Youtube className="w-6 h-6 text-[var(--sv-gold)] opacity-70" />
-                            )}
-                            <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 font-mono text-[10px] font-medium text-[#FFF4DF] tabular-nums">
-                              {video.duration}
+              {/* BACKGROUND MP3 MODE RESULTS */}
+              {inputMode === 'audio' && !isSearching && (
+                <div className="space-y-3">
+                  {matchedCatalogTracks.length > 0 && onPlayCatalogTrack && (
+                    <div className="rounded-xl border border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] p-3.5 space-y-2">
+                      <span className="text-xs font-medium text-[var(--sv-gold)] inline-flex items-center gap-1.5">
+                        <Disc3 className="w-3.5 h-3.5" />
+                        Built-in Background Tracks (Offline &amp; Screen-Off)
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {matchedCatalogTracks.map((track) => (
+                          <button
+                            key={track.id}
+                            type="button"
+                            onClick={() => {
+                              stopBgAudio(true);
+                              shouldBePlayingRef.current = false;
+                              youtubeKeepAlive.stop();
+                              setYtPlaying(false);
+                              onPlayCatalogTrack(track);
+                            }}
+                            className="min-h-[38px] px-3 rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface)] hover:bg-[var(--sv-surface-hover)] text-xs font-medium text-[var(--sv-text-strong)] inline-flex items-center gap-2 cursor-pointer"
+                          >
+                            <Play className="w-3 h-3 fill-current text-[var(--sv-accent)]" />
+                            <span>
+                              {track.code} · {track.titleEnglish}
                             </span>
-                          </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
-                          <div className="min-w-0 flex-1">
-                            <div className="text-sm font-medium text-[var(--sv-text-strong)] line-clamp-2 leading-snug">
-                              {video.title}
-                            </div>
-                            <div className="mt-1 text-xs text-[var(--sv-text-muted)] truncate flex items-center gap-1.5">
-                              <span className="truncate">{video.channel}</span>
-                              {video.viewCount && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="shrink-0">{video.viewCount}</span>
-                                </>
-                              )}
-                              {alreadySaved && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="text-[var(--sv-success)] shrink-0">Saved</span>
-                                </>
-                              )}
-                            </div>
-                          </div>
-
-                          <div
-                            className={`min-h-[38px] px-3 rounded-lg shrink-0 inline-flex items-center gap-1 text-xs font-semibold ${
+                  {audioResults.length > 0 ? (
+                    <div className="divide-y divide-[var(--sv-border-subtle)] rounded-xl border border-[var(--sv-border-subtle)] bg-[var(--sv-surface-inset)] overflow-hidden">
+                      {audioResults.map((track) => {
+                        const isCurrent = activeAudioTrack?.id === track.id;
+                        return (
+                          <button
+                            key={track.id}
+                            type="button"
+                            onClick={() => playBgAudioTrack(track, audioResults)}
+                            className={`w-full text-left flex items-center gap-3 p-3 transition-colors cursor-pointer ${
                               isCurrent
-                                ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
-                                : 'border border-[var(--sv-border-strong)] bg-[var(--sv-surface)] text-[var(--sv-gold)]'
+                                ? 'bg-[var(--sv-surface-alt)]'
+                                : 'hover:bg-[var(--sv-surface-hover)]'
                             }`}
                           >
-                            <Play className="w-3.5 h-3.5 fill-current" />
-                            <span className="hidden sm:inline">{isCurrent ? 'Playing' : 'Play'}</span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                            <div className="w-11 h-11 rounded-lg overflow-hidden shrink-0 bg-[var(--sv-surface)] border border-[var(--sv-border-subtle)] flex items-center justify-center">
+                              {track.artworkUrl ? (
+                                <img
+                                  src={track.artworkUrl}
+                                  alt={track.title}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <Music2 className="w-5 h-5 text-[var(--sv-gold)]" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-medium text-[var(--sv-text-strong)] truncate">
+                                {track.title}
+                              </div>
+                              <div className="mt-0.5 text-xs text-[var(--sv-text-muted)] truncate flex items-center gap-1.5">
+                                <span className="truncate">{track.artist}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-[var(--sv-success)] shrink-0">
+                                  {track.source === 'audius' ? 'Audius MP3' : 'Archive MP3'}
+                                </span>
+                                {track.durationSec > 0 && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-mono tabular-nums shrink-0">
+                                      {formatDuration(track.durationSec)}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            <div
+                              className={`min-h-[38px] px-3 rounded-lg shrink-0 inline-flex items-center gap-1 text-xs font-semibold ${
+                                isCurrent
+                                  ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)]'
+                                  : 'border border-[var(--sv-border-strong)] bg-[var(--sv-surface)] text-[var(--sv-gold)]'
+                              }`}
+                            >
+                              <Play className="w-3.5 h-3.5 fill-current" />
+                              <span className="hidden sm:inline">
+                                {isCurrent ? 'Playing' : 'Play MP3'}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : lastSearched ? (
+                    <div className="py-5 text-center text-xs text-[var(--sv-text-muted)]">
+                      No direct MP3 streams matched &ldquo;{lastSearched}&rdquo;. Try a shorter title like &ldquo;Hanuman Chalisa&rdquo; or &ldquo;Ramchandra Kripalu&rdquo;.
+                    </div>
+                  ) : (
+                    <div className="py-4 text-center text-xs text-[var(--sv-text-muted)]">
+                      Search above to play MP3 devotional streams that keep playing when your phone is locked or minimized.
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -2584,7 +3710,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                     setUrlInput(e.target.value);
                     if (formError) setFormError(null);
                   }}
-                  placeholder="https://youtu.be/... or https://www.youtube.com/watch?v=..."
+                  placeholder="https://youtu.be/... or https://www.youtube.com/playlist?list=..."
                   className="w-full min-h-[46px] px-3.5 rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface-inset)] text-sm text-[var(--sv-text)] placeholder:text-[var(--sv-text-subtle)] focus:outline-none focus:border-[var(--sv-border-strong)]"
                 />
               </div>
@@ -2592,7 +3718,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
               <div className="grid sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="yt-title-input" className="block text-xs text-[var(--sv-text-muted)] mb-1">
-                    Song title (optional)
+                    Song or playlist title (optional)
                   </label>
                   <input
                     id="yt-title-input"
@@ -2638,9 +3764,9 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
 
         {/* Saved YouTube Library */}
         <div className="sv-panel rounded-[22px] overflow-hidden">
-          <div className="px-5 py-4 border-b border-[var(--sv-border-subtle)] flex items-center justify-between gap-2">
+          <div className="px-5 py-3.5 border-b border-[var(--sv-border-subtle)] flex items-center justify-between gap-2">
             <span className="text-sm font-semibold text-[var(--sv-gold)]">
-              Saved YouTube Bhajans
+              Saved YouTube Bhajans &amp; Playlists
             </span>
             <span className="text-xs font-mono text-[var(--sv-text-subtle)] tabular-nums">
               {savedItems.length} saved
@@ -2648,8 +3774,8 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
           </div>
 
           {savedItems.length === 0 ? (
-            <div className="p-8 text-center text-sm text-[var(--sv-text-muted)]">
-              No saved YouTube videos yet. Search above and click any video to play and save it here.
+            <div className="p-6 text-center text-sm text-[var(--sv-text-muted)]">
+              Search above and tap any video, playlist, or channel to start playing.
             </div>
           ) : (
             <div className="divide-y divide-[var(--sv-border-subtle)]">
@@ -2691,7 +3817,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                           {item.title}
                         </div>
                         <div className="text-xs text-[var(--sv-text-muted)] truncate flex items-center gap-1.5">
-                          <span>{item.kind === 'playlist' ? 'Playlist' : 'Video'}</span>
+                          <span>{item.kind === 'playlist' ? 'Complete Playlist' : 'Video'}</span>
                           {item.trackCode && (
                             <>
                               <span aria-hidden="true">·</span>
