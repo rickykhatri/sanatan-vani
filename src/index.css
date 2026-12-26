@@ -14,7 +14,87 @@
    Vrindavan, Kurukshetra Bronze, and Ganga Aarti
    ========================================================= */
 
+/* Bright Cotton Rag Parchment — Default Light Theme */
 :root,
+[data-theme="dawn"] {
+  --sv-bg: #f7f2e8;
+  --sv-header-bg: rgba(252, 248, 241, 0.88);
+  --sv-nav-bg: rgba(255, 252, 246, 0.96);
+  --sv-surface: #fffdf8;
+  --sv-surface-alt: #f4ece0;
+  --sv-surface-hover: #ece1cf;
+  --sv-surface-inset: #efe6d7;
+  --sv-border: rgba(122, 86, 46, 0.16);
+  --sv-border-subtle: rgba(122, 86, 46, 0.1);
+  --sv-border-strong: rgba(186, 98, 28, 0.42);
+  --sv-surface-shine: rgba(255, 255, 255, 0.82);
+  --sv-panel-shadow: 0 8px 24px rgba(108, 74, 38, 0.08);
+  --sv-device-shadow: 0 18px 42px -10px rgba(96, 62, 28, 0.2);
+  --sv-text: #22170f;
+  --sv-text-strong: #170e08;
+  --sv-text-body: #39281b;
+  --sv-text-muted: #5c4634;
+  --sv-text-subtle: #78604c;
+  --sv-accent: #bf5c16;
+  --sv-accent-hover: #a94e0f;
+  --sv-accent-ink: #fffaf2;
+  --sv-gold: #844e0f;
+  --sv-gold-muted: #985e19;
+  --sv-selection: rgba(191, 92, 22, 0.18);
+
+  --sv-glow-a: rgba(226, 158, 86, 0.14);
+  --sv-glow-b: rgba(208, 174, 114, 0.12);
+  --sv-glow-c: rgba(222, 128, 70, 0.08);
+
+  --sv-device-from: #f6ecdb;
+  --sv-device-mid: #ebd9be;
+  --sv-device-to: #dec5a0;
+  --sv-device-border: rgba(132, 88, 34, 0.28);
+  --sv-device-trim: rgba(255, 252, 244, 0.72);
+  --sv-device-ink: #26180d;
+  --sv-device-muted: #5b432c;
+  --sv-grille-bg: #c6ab83;
+  --sv-grille-hole: #5f4324;
+  --sv-grille-ring: rgba(255, 249, 236, 0.46);
+
+  --sv-lcd-from: #261d14;
+  --sv-lcd-to: #1b140d;
+  --sv-lcd-active-from: #312313;
+  --sv-lcd-active-to: #20160c;
+  --sv-lcd-text: #fce6bc;
+  --sv-lcd-muted: #d2b480;
+  --sv-lcd-border: rgba(196, 146, 68, 0.36);
+  --sv-lcd-glow: rgba(228, 150, 56, 0.16);
+
+  --sv-key-from: #fffaf0;
+  --sv-key-to: #eee0c9;
+  --sv-key-hover-from: #fffdf8;
+  --sv-key-hover-to: #f4e8d3;
+  --sv-key-shadow: #baa07c;
+  --sv-key-ink: #28180d;
+  --sv-key-border: rgba(132, 92, 42, 0.18);
+
+  --sv-brass-from: #df8636;
+  --sv-brass-mid: #bf5c16;
+  --sv-brass-to: #984209;
+  --sv-brass-shadow: #5c2604;
+  --sv-brass-ink: #fffaf2;
+
+  --sv-success: #1f6434;
+  --sv-success-bg: rgba(222, 240, 227, 0.88);
+  --sv-success-border: rgba(42, 122, 66, 0.32);
+  --sv-notice-bg: rgba(252, 236, 214, 0.9);
+  --sv-notice-border: rgba(198, 134, 62, 0.36);
+  --sv-notice-text: #653a10;
+  --sv-danger: #a5311e;
+  --sv-danger-hover: #8d2717;
+  --sv-scroll-track: #efe6d7;
+  --sv-scroll-thumb: rgba(132, 92, 42, 0.28);
+  --sv-scrim: rgba(28, 18, 10, 0.88);
+  --sv-scrim-mid: rgba(28, 18, 10, 0.44);
+  --sv-ring-glow: rgba(202, 102, 24, 0.48);
+}
+
 [data-theme="mandir"] {
   --sv-bg: #120b08;
   --sv-header-bg: rgba(18, 11, 8, 0.82);
@@ -27,6 +107,8 @@
   --sv-border-subtle: rgba(232, 194, 130, 0.08);
   --sv-border-strong: rgba(235, 192, 108, 0.42);
   --sv-surface-shine: rgba(255, 238, 206, 0.05);
+  --sv-panel-shadow: 0 10px 32px rgba(0, 0, 0, 0.24);
+  --sv-device-shadow: 0 28px 64px -12px rgba(0, 0, 0, 0.48);
   --sv-text: #f3ebdf;
   --sv-text-strong: #fff8ec;
   --sv-text-body: #dfd1be;
@@ -90,84 +172,6 @@
   --sv-scrim: rgba(24, 14, 9, 0.94);
   --sv-scrim-mid: rgba(24, 14, 9, 0.56);
   --sv-ring-glow: rgba(228, 158, 72, 0.55);
-}
-
-/* Bright Cotton Rag Parchment — Daylight / Morning Puja Theme */
-[data-theme="dawn"] {
-  --sv-bg: #f7f2e8;
-  --sv-header-bg: rgba(247, 242, 232, 0.84);
-  --sv-nav-bg: rgba(252, 248, 241, 0.94);
-  --sv-surface: #fffdf8;
-  --sv-surface-alt: #f4ece0;
-  --sv-surface-hover: #ece1cf;
-  --sv-surface-inset: #efe6d7;
-  --sv-border: rgba(122, 86, 46, 0.14);
-  --sv-border-subtle: rgba(122, 86, 46, 0.08);
-  --sv-border-strong: rgba(186, 98, 28, 0.38);
-  --sv-surface-shine: rgba(255, 255, 255, 0.72);
-  --sv-text: #22170f;
-  --sv-text-strong: #170e08;
-  --sv-text-body: #39281b;
-  --sv-text-muted: #654f3c;
-  --sv-text-subtle: #826a55;
-  --sv-accent: #bf5c16;
-  --sv-accent-hover: #a94e0f;
-  --sv-accent-ink: #fffaf2;
-  --sv-gold: #844e0f;
-  --sv-gold-muted: #985e19;
-  --sv-selection: rgba(191, 92, 22, 0.18);
-
-  --sv-glow-a: rgba(226, 158, 86, 0.16);
-  --sv-glow-b: rgba(208, 174, 114, 0.14);
-  --sv-glow-c: rgba(222, 128, 70, 0.09);
-
-  --sv-device-from: #f4e9d6;
-  --sv-device-mid: #e8d6bb;
-  --sv-device-to: #d9c09b;
-  --sv-device-border: rgba(132, 88, 34, 0.28);
-  --sv-device-trim: rgba(255, 252, 244, 0.65);
-  --sv-device-ink: #26180d;
-  --sv-device-muted: #634a32;
-  --sv-grille-bg: #c6ab83;
-  --sv-grille-hole: #5f4324;
-  --sv-grille-ring: rgba(255, 249, 236, 0.46);
-
-  --sv-lcd-from: #261d14;
-  --sv-lcd-to: #1b140d;
-  --sv-lcd-active-from: #312313;
-  --sv-lcd-active-to: #20160c;
-  --sv-lcd-text: #fce6bc;
-  --sv-lcd-muted: #d2b480;
-  --sv-lcd-border: rgba(196, 146, 68, 0.36);
-  --sv-lcd-glow: rgba(228, 150, 56, 0.16);
-
-  --sv-key-from: #fffaf0;
-  --sv-key-to: #eee0c9;
-  --sv-key-hover-from: #fffdf8;
-  --sv-key-hover-to: #f4e8d3;
-  --sv-key-shadow: #baa07c;
-  --sv-key-ink: #28180d;
-  --sv-key-border: rgba(132, 92, 42, 0.16);
-
-  --sv-brass-from: #df8636;
-  --sv-brass-mid: #bf5c16;
-  --sv-brass-to: #984209;
-  --sv-brass-shadow: #5c2604;
-  --sv-brass-ink: #fffaf2;
-
-  --sv-success: #1f6434;
-  --sv-success-bg: rgba(222, 240, 227, 0.85);
-  --sv-success-border: rgba(42, 122, 66, 0.28);
-  --sv-notice-bg: rgba(252, 236, 214, 0.85);
-  --sv-notice-border: rgba(198, 134, 62, 0.34);
-  --sv-notice-text: #653a10;
-  --sv-danger: #a5311e;
-  --sv-danger-hover: #8d2717;
-  --sv-scroll-track: #efe6d7;
-  --sv-scroll-thumb: rgba(132, 92, 42, 0.26);
-  --sv-scrim: rgba(28, 18, 10, 0.88);
-  --sv-scrim-mid: rgba(28, 18, 10, 0.44);
-  --sv-ring-glow: rgba(202, 102, 24, 0.48);
 }
 
 /* Kailash Night — Shiv Mahapuran / Moonlit Obsidian & Silver */
@@ -602,7 +606,7 @@
   border: 1px solid var(--sv-border);
   box-shadow:
     inset 0 1px 0 var(--sv-surface-shine),
-    0 10px 32px rgba(0, 0, 0, 0.14);
+    var(--sv-panel-shadow, 0 10px 32px rgba(0, 0, 0, 0.16));
   transition: background-color 360ms cubic-bezier(0.16, 1, 0.3, 1), border-color 320ms ease;
 }
 
@@ -637,9 +641,9 @@
   border-color: var(--sv-device-border);
   color: var(--sv-device-ink);
   box-shadow:
-    0 28px 64px -12px rgba(0, 0, 0, 0.48),
+    var(--sv-device-shadow, 0 28px 64px -12px rgba(0, 0, 0, 0.48)),
     inset 0 1px 0 var(--sv-device-trim),
-    inset 0 -1px 12px rgba(0, 0, 0, 0.24);
+    inset 0 -1px 12px rgba(0, 0, 0, 0.14);
   transition: background 420ms cubic-bezier(0.16, 1, 0.3, 1), border-color 420ms ease, color 320ms ease;
 }
 
@@ -894,7 +898,7 @@ input[type="range"].brass-slider::-moz-range-thumb {
 
 .sv-interactive-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--sv-panel-shadow, 0 10px 24px rgba(0, 0, 0, 0.22));
 }
 
 .sv-interactive-card:active {

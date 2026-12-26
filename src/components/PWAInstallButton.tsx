@@ -54,7 +54,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 className="font-display text-lg font-semibold text-[var(--sv-text-strong)]">
-                  Install Sanatan Vani
+                  Install Sanatan Katha by RK
                 </h3>
                 <p className="mt-1 text-xs text-[var(--sv-text-muted)]">
                   Run full-screen offline like an Android app
@@ -74,7 +74,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
               <ol className="mt-4 space-y-2.5 text-sm text-[var(--sv-text-body)] leading-relaxed">
                 <li>1. Tap the <strong>Share</strong> button in Safari&apos;s toolbar.</li>
                 <li>2. Scroll down and select <strong>Add to Home Screen</strong>.</li>
-                <li>3. Tap <strong>Add</strong> to launch Sanatan Vani offline anytime.</li>
+                <li>3. Tap <strong>Add</strong> to launch Sanatan Katha by RK offline anytime.</li>
               </ol>
             ) : (
               <ol className="mt-4 space-y-2.5 text-sm text-[var(--sv-text-body)] leading-relaxed">

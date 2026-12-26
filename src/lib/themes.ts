@@ -13,11 +13,11 @@ export interface ThemeMeta {
 
 export const THEME_CHOICES: ThemeMeta[] = [
   {
-    id: 'auto',
-    label: 'Auto',
-    description: 'Adapts atmosphere to each scripture',
-    swatchPrimary: '#5C2015',
-    swatchAccent: '#E5B85B',
+    id: 'dawn',
+    label: 'Light',
+    description: 'Bright sandalwood parchment (default daytime theme)',
+    swatchPrimary: '#F6EFE2',
+    swatchAccent: '#C96215',
   },
   {
     id: 'mandir',
@@ -25,13 +25,6 @@ export const THEME_CHOICES: ThemeMeta[] = [
     description: 'Warm vermilion & brushed brass',
     swatchPrimary: '#471911',
     swatchAccent: '#E89B3C',
-  },
-  {
-    id: 'dawn',
-    label: 'Daylight',
-    description: 'Bright sandalwood parchment for daytime reading',
-    swatchPrimary: '#F6EFE2',
-    swatchAccent: '#C96215',
   },
   {
     id: 'kailash',
@@ -46,6 +39,13 @@ export const THEME_CHOICES: ThemeMeta[] = [
     description: 'Peacock emerald & flute gold',
     swatchPrimary: '#103330',
     swatchAccent: '#E5C267',
+  },
+  {
+    id: 'auto',
+    label: 'Auto',
+    description: 'Adapts atmosphere to each scripture',
+    swatchPrimary: '#5C2015',
+    swatchAccent: '#E5B85B',
   },
 ];
 

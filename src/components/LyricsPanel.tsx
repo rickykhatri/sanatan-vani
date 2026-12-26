@@ -156,7 +156,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
     <div className="sv-fade-up space-y-6">
       {/* Chapter header with serene scenic artwork & inline transport */}
       <div className="sv-panel relative overflow-hidden rounded-[22px]">
-        <div className="relative h-52 sm:h-60 w-full overflow-hidden">
+        <div className="relative h-44 sm:h-52 w-full overflow-hidden">
           <img
             src={kanda.coverImage}
             alt={kanda.nameEnglish}
@@ -321,24 +321,41 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
       {/* Open-canvas Reading Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-[var(--sv-border-subtle)]">
-        <div className="flex flex-wrap items-center gap-1">
-          <button
-            type="button"
-            onClick={() =>
-              setFontScale((prev) => (prev === 'md' ? 'lg' : prev === 'lg' ? 'xl' : 'md'))
-            }
-            className="min-h-[38px] px-3 rounded-lg text-xs font-medium text-[var(--sv-text-body)] hover:bg-[var(--sv-surface-hover)]/70 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all"
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            role="group"
+            aria-label="Verse text size"
+            className="inline-flex items-center p-0.5 rounded-lg bg-[var(--sv-surface-inset)] border border-[var(--sv-border-subtle)]"
           >
-            Size: {fontScale.toUpperCase()}
-          </button>
+            {(
+              [
+                { id: 'md', label: 'A-' },
+                { id: 'lg', label: 'A' },
+                { id: 'xl', label: 'A+' },
+              ] as const
+            ).map((sz) => (
+              <button
+                key={sz.id}
+                type="button"
+                onClick={() => setFontScale(sz.id)}
+                className={`min-h-[34px] min-w-[34px] px-2 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                  fontScale === sz.id
+                    ? 'bg-[var(--sv-surface)] text-[var(--sv-accent)] shadow-sm'
+                    : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)]'
+                }`}
+              >
+                {sz.label}
+              </button>
+            ))}
+          </div>
 
           <button
             type="button"
             onClick={() => setShowTranslit((v) => !v)}
-            className={`min-h-[38px] px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all ${
+            className={`min-h-[38px] px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all border ${
               showTranslit
-                ? 'bg-[var(--sv-surface-alt)] text-[var(--sv-gold)]'
-                : 'text-[var(--sv-text-muted)] hover:bg-[var(--sv-surface-hover)]/70'
+                ? 'border-[var(--sv-border-strong)] bg-[var(--sv-surface)] text-[var(--sv-accent)] font-semibold shadow-sm'
+                : 'border-transparent text-[var(--sv-text-muted)] hover:bg-[var(--sv-surface-hover)]/70'
             }`}
           >
             Transliteration
@@ -350,10 +367,10 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               setAutoFollow((v) => !v);
               setFocusedLineIdx(null);
             }}
-            className={`min-h-[38px] px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all ${
+            className={`min-h-[38px] px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all border ${
               autoFollow
-                ? 'bg-[var(--sv-surface-alt)] text-[var(--sv-gold)]'
-                : 'text-[var(--sv-text-muted)] hover:bg-[var(--sv-surface-hover)]/70'
+                ? 'border-[var(--sv-border-strong)] bg-[var(--sv-surface)] text-[var(--sv-accent)] font-semibold shadow-sm'
+                : 'border-transparent text-[var(--sv-text-muted)] hover:bg-[var(--sv-surface-hover)]/70'
             }`}
           >
             Follow along
@@ -365,7 +382,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
             type="button"
             onClick={onToggleBookmark}
             aria-label="Toggle bookmark"
-            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/70 cursor-pointer active:scale-[0.95] transition-all"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-[var(--sv-border-subtle)] bg-[var(--sv-surface)] text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/70 cursor-pointer active:scale-[0.95] transition-all"
           >
             {isBookmarked ? (
               <BookmarkCheck className="w-4 h-4 text-[var(--sv-accent)]" />
@@ -378,7 +395,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
             type="button"
             onClick={handleCopy}
             aria-label="Copy verse text"
-            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/70 cursor-pointer active:scale-[0.95] transition-all"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-[var(--sv-border-subtle)] bg-[var(--sv-surface)] text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/70 cursor-pointer active:scale-[0.95] transition-all"
           >
             {copied ? <Check className="w-4 h-4 text-[var(--sv-success)]" /> : <Copy className="w-4 h-4" />}
           </button>
@@ -389,7 +406,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 type="button"
                 onClick={onExportWav}
                 title="Download audio file to device"
-                className="min-h-[38px] px-3 rounded-lg text-xs font-medium text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)]/70 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[40px] px-3 rounded-lg border border-[var(--sv-border-subtle)] bg-[var(--sv-surface)] text-xs font-medium text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)]/70 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <FileDown className="w-4 h-4" />
                 <span>Export</span>
@@ -398,7 +415,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 type="button"
                 onClick={onRemoveOffline}
                 title="Remove cached offline audio"
-                className="min-h-[38px] px-3 rounded-lg bg-[var(--sv-success-bg)] text-xs font-medium text-[var(--sv-success)] hover:opacity-90 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[40px] px-3 rounded-lg border border-[var(--sv-success-border)] bg-[var(--sv-success-bg)] text-xs font-medium text-[var(--sv-success)] hover:opacity-90 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span className="tabular-nums">Saved · {formatBytes(savedSizeBytes)}</span>
@@ -409,7 +426,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               type="button"
               onClick={onSaveOffline}
               disabled={isDownloading}
-              className="min-h-[38px] px-3.5 rounded-lg bg-[var(--sv-surface-alt)] text-xs font-semibold text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+              className="min-h-[40px] px-3.5 rounded-lg border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-xs font-semibold text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
             >
               {isDownloading ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -423,7 +440,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
       </div>
 
       {/* Primary Interactive Devanagari Verse Sanctum */}
-      <div className="sv-panel rounded-[22px] p-6 sm:p-10 text-center">
+      <div className="sv-panel rounded-[22px] p-5 sm:p-9 text-center">
         <div className="mb-5 flex items-center justify-center gap-3">
           <span className="sv-ornament-rule flex-1 max-w-[72px]" aria-hidden="true" />
           <span className="text-[11px] text-[var(--sv-text-subtle)] tracking-wide">
@@ -458,9 +475,9 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 onClick={() => handleLineClick(i)}
                 className={`block w-full rounded-xl px-4 py-1.5 transition-all duration-200 cursor-pointer font-hindi tracking-wide text-center ${verseSizeClass} ${
                   isActive
-                    ? 'bg-[var(--sv-surface-alt)] text-[var(--sv-text-strong)] shadow-sm scale-[1.015]'
+                    ? 'bg-[var(--sv-surface-alt)] ring-1 ring-[var(--sv-border-strong)] text-[var(--sv-text-strong)] shadow-sm scale-[1.015]'
                     : activeHighlightIdx !== null
-                      ? 'text-[var(--sv-text-muted)] opacity-50 hover:opacity-100 hover:bg-[var(--sv-surface-hover)]/60'
+                      ? 'text-[var(--sv-text-muted)] opacity-55 hover:opacity-100 hover:bg-[var(--sv-surface-hover)]/60'
                       : 'text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60'
                 }`}
               >

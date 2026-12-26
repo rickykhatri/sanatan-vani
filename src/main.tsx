@@ -23,7 +23,7 @@ class AppErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error) {
-    console.error('Sanatan Vani UI error:', error);
+    console.error('Sanatan Katha by RK UI error:', error);
   }
 
   private handleReload = () => {
@@ -42,7 +42,7 @@ class AppErrorBoundary extends React.Component<
             style={{ backgroundColor: '#22140c', borderColor: '#4a2e1d' }}
           >
             <h1 className="text-xl font-semibold" style={{ color: '#f2d28b' }}>
-              Sanatan Vani
+              Sanatan Katha by RK
             </h1>
             <p className="text-sm leading-relaxed" style={{ color: '#e6d6bf' }}>
               The interface ran into an error while loading: {this.state.message}

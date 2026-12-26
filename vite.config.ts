@@ -12,14 +12,14 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'robots.txt'],
         manifest: {
           id: '/',
-          name: 'Sanatan Vani',
-          short_name: 'SanatanVani',
-          description: 'Sanatan Vani by Ricky Khatri — devotional audio player with Ramayan, Shrimad Bhagwat, Mahabharat, Shiv Mahapuran, Hanuman Chalisa, Devanagari lyrics, and offline playback.',
-          theme_color: '#3B150E',
-          background_color: '#180E08',
+          name: 'Sanatan Katha by RK',
+          short_name: 'SanatanKatha',
+          description: 'Listen to Ramayan, Shrimad Bhagwat, Mahabharat, Shiv Mahapuran, Hanuman Chalisa, Bhajans & Aarti offline in Hindi with Devanagari lyrics and YouTube player on Sanatan Katha by RK.',
+          theme_color: '#F5EDE0',
+          background_color: '#F7F2E8',
           display: 'standalone',
           orientation: 'portrait',
           start_url: '/',
@@ -48,7 +48,7 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,webp,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/robots\.txt$/, /^\/sitemap\.xml$/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

@@ -1336,8 +1336,8 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
       try {
         navigator.mediaSession.metadata = new MediaMetadata({
           title: activeAudioTrack.title,
-          artist: `${activeAudioTrack.artist} — Sanatan Vani`,
-          album: 'Background Devotional Audio',
+          artist: `${activeAudioTrack.artist} — Sanatan Katha by RK`,
+          album: 'Sanatan Katha by RK',
           artwork: activeAudioTrack.artworkUrl
             ? [
                 { src: activeAudioTrack.artworkUrl, sizes: '480x480', type: 'image/jpeg' },
@@ -1381,8 +1381,8 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
 
       navigator.mediaSession.metadata = new MediaMetadata({
         title: selectedItem.title,
-        artist: 'YouTube Bhajan — Sanatan Vani',
-        album: 'Sanatan Vani',
+        artist: 'YouTube Bhajan — Sanatan Katha by RK',
+        album: 'Sanatan Katha by RK',
         artwork: [
           { src: thumbUrl, sizes: '480x360', type: 'image/jpeg' },
           { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
@@ -1895,7 +1895,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
       }
     }
 
-    // 3) Fallback to best matching Built-in Sanatan Vani background track if available
+    // 3) Fallback to best matching Built-in Sanatan Katha by RK background track if available
     if (matchedCatalogTracks.length > 0 && onPlayCatalogTrack) {
       onPlayCatalogTrack(matchedCatalogTracks[0]);
       return;
@@ -2700,7 +2700,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                         >
                           {idx + 1}
                         </span>
-                        <div className="w-12 aspect-video rounded overflow-hidden shrink-0 bg-black/40 border border-[var(--sv-border-subtle)]">
+                        <div className="w-12 aspect-video rounded overflow-hidden shrink-0 bg-[var(--sv-surface-alt)] border border-[var(--sv-border-subtle)]">
                           <img
                             src={track.thumbnailUrl}
                             alt={track.title}
@@ -2882,7 +2882,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                         setActiveSuggestIdx(-1);
                       }}
                       placeholder={searchPlaceholder}
-                      className="w-full min-h-[48px] pl-10 pr-10 rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface-inset)] text-sm text-[var(--sv-text)] placeholder:text-[var(--sv-text-subtle)] focus:outline-none focus:border-[var(--sv-border-strong)]"
+                      className="w-full min-h-[48px] pl-10 pr-10 rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface)] text-sm text-[var(--sv-text)] placeholder:text-[var(--sv-text-subtle)] focus:outline-none focus:border-[var(--sv-border-strong)]"
                     />
                     {searchQuery && (
                       <button
@@ -3146,7 +3146,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                                   : 'hover:bg-[var(--sv-surface-hover)]'
                               }`}
                             >
-                              <div className="relative w-28 sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 bg-black/40 border border-[var(--sv-border-subtle)] flex items-center justify-center">
+                              <div className="relative w-28 sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 bg-[var(--sv-surface-alt)] border border-[var(--sv-border-subtle)] flex items-center justify-center">
                                 {!thumbBroken ? (
                                   <img
                                     src={video.thumbnailUrl}
@@ -3259,7 +3259,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                                   : 'hover:bg-[var(--sv-surface-hover)]'
                               }`}
                             >
-                              <div className="relative w-28 sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 bg-black/40 border border-[var(--sv-border-subtle)] flex items-center justify-center">
+                              <div className="relative w-28 sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 bg-[var(--sv-surface-alt)] border border-[var(--sv-border-subtle)] flex items-center justify-center">
                                 {pl.thumbnailUrl && !brokenThumbs.has(pl.playlistId) ? (
                                   <img
                                     src={pl.thumbnailUrl}
@@ -3421,7 +3421,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                                 onClick={() => handlePlaySearchResult(video)}
                                 className="w-full text-left flex items-center gap-3 p-3 hover:bg-[var(--sv-surface-hover)] transition-colors cursor-pointer"
                               >
-                                <div className="relative w-24 sm:w-28 aspect-video rounded-lg overflow-hidden shrink-0 bg-black/40 border border-[var(--sv-border-subtle)]">
+                                <div className="relative w-24 sm:w-28 aspect-video rounded-lg overflow-hidden shrink-0 bg-[var(--sv-surface-alt)] border border-[var(--sv-border-subtle)]">
                                   <img
                                     src={video.thumbnailUrl}
                                     alt={video.title}
@@ -3466,7 +3466,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
                               }
                               className="w-full text-left flex items-center gap-3 p-3 hover:bg-[var(--sv-surface-hover)] transition-colors cursor-pointer"
                             >
-                              <div className="relative w-24 sm:w-28 aspect-video rounded-lg overflow-hidden shrink-0 bg-black/40 border border-[var(--sv-border-subtle)] flex items-center justify-center">
+                              <div className="relative w-24 sm:w-28 aspect-video rounded-lg overflow-hidden shrink-0 bg-[var(--sv-surface-alt)] border border-[var(--sv-border-subtle)] flex items-center justify-center">
                                 {pl.thumbnailUrl ? (
                                   <img
                                     src={pl.thumbnailUrl}

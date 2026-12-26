@@ -252,8 +252,8 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
       </div>
 
       {/* Interactive Circular Speaker Grille, Precision Progress Arc & Diya Bell Dial */}
-      <div className="relative flex flex-col items-center py-5 sm:py-6">
-        <div className="relative w-48 h-48 sm:w-52 sm:h-52 flex items-center justify-center">
+      <div className="relative flex flex-col items-center py-3 sm:py-4">
+        <div className="relative w-36 h-36 sm:w-40 sm:h-40 flex items-center justify-center">
           {/* Outer SVG Playback Progress Ring */}
           <svg
             aria-hidden="true"
@@ -266,7 +266,7 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
               r={DIAL_RING_RADIUS}
               fill="none"
               stroke="var(--sv-device-trim)"
-              strokeWidth="2.5"
+              strokeWidth="3"
             />
             <circle
               cx="96"
@@ -274,7 +274,7 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
               r={DIAL_RING_RADIUS}
               fill="none"
               stroke="var(--sv-accent)"
-              strokeWidth="2.5"
+              strokeWidth="3"
               strokeLinecap="round"
               strokeDasharray={DIAL_RING_CIRCUMFERENCE}
               strokeDashoffset={ringOffset}
@@ -283,10 +283,10 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
             />
           </svg>
 
-          <div className="relative w-40 h-40 sm:w-44 sm:h-44 rounded-full speaker-grille border-[3px] border-[var(--sv-device-border)] shadow-[inset_0_10px_26px_rgba(0,0,0,0.68),0_14px_30px_rgba(0,0,0,0.36)] flex items-center justify-center">
+          <div className="relative w-[120px] h-[120px] sm:w-[134px] sm:h-[134px] rounded-full speaker-grille border-[3px] border-[var(--sv-device-border)] shadow-[inset_0_8px_20px_rgba(0,0,0,0.45),0_10px_22px_rgba(0,0,0,0.22)] flex items-center justify-center">
             {/* Active audio pulse ring */}
             {isPoweredOn && isPlaying && (
-              <div className="speaker-pulse absolute inset-[-10px] rounded-full border-2 pointer-events-none" />
+              <div className="speaker-pulse absolute inset-[-9px] rounded-full border-2 pointer-events-none" />
             )}
 
             {/* Bell tap expanding ripple ring */}
@@ -299,20 +299,20 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
 
             {/* Slowly rotating fine ornamental ring while playing */}
             <div
-              className={`absolute inset-[9px] rounded-full border border-dashed border-[var(--sv-gold)]/28 pointer-events-none ${
+              className={`absolute inset-[7px] rounded-full border border-dashed border-[var(--sv-gold)]/28 pointer-events-none ${
                 isPoweredOn && isPlaying ? 'sv-dial-spin' : ''
               }`}
             />
 
             {/* Concentric dial ring */}
-            <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full border border-[var(--sv-device-border)] flex items-center justify-center bg-black/40">
+            <div className="w-[84px] h-[84px] sm:w-[92px] sm:h-[92px] rounded-full border border-[var(--sv-device-border)] flex items-center justify-center bg-[var(--sv-grille-bg)]">
               <button
                 type="button"
                 onClick={triggerBellWithRipple}
                 disabled={!isPoweredOn}
                 title="Tap to ring temple bell (G)"
                 aria-label="Tap emblem to ring temple bell"
-                className="group relative w-22 h-22 sm:w-26 sm:h-26 rounded-full overflow-hidden border border-[var(--sv-accent)]/85 shadow-xl cursor-pointer active:scale-95 transition-transform disabled:cursor-default"
+                className="group relative w-[72px] h-[72px] sm:w-[78px] sm:h-[78px] rounded-full overflow-hidden border border-[var(--sv-accent)]/85 shadow-lg cursor-pointer active:scale-95 transition-transform disabled:cursor-default"
               >
                 {!imgFailed ? (
                   <img
@@ -331,8 +331,8 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
                     ॐ
                   </div>
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
-                <div className="absolute bottom-1.5 inset-x-0 text-center font-mono text-[10px] font-medium tracking-wider text-[#FFF3D6] tabular-nums">
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                <div className="absolute bottom-1 inset-x-0 text-center font-mono text-[10px] font-medium tracking-wider text-[#FFF3D6] tabular-nums">
                   {track.code}/{totalTracks}
                 </div>
               </button>
@@ -340,8 +340,8 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
           </div>
         </div>
         {isPoweredOn && (
-          <span className="mt-2.5 text-[11px] text-[var(--sv-device-muted)] opacity-85 tabular-nums">
-            Tap dial for temple bell · {Math.round(progressRatio * 100)}% played
+          <span className="mt-2 text-[11px] text-[var(--sv-device-muted)] opacity-90 tabular-nums">
+            Tap emblem for temple bell · {Math.round(progressRatio * 100)}% played
           </span>
         )}
       </div>
@@ -508,7 +508,7 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
       )}
 
       {/* Primary Transport Controls */}
-      <div className="mt-5 flex items-center justify-between gap-2">
+      <div className="mt-4 grid grid-cols-5 items-center gap-2">
         <button
           type="button"
           onClick={() => {
@@ -517,9 +517,10 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
           }}
           disabled={!isPoweredOn}
           aria-label="Rewind 10 seconds"
-          className="hw-key min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center disabled:opacity-40 cursor-pointer"
+          className="hw-key min-h-[48px] rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium disabled:opacity-40 cursor-pointer"
         >
           <RotateCcw className="w-4 h-4" />
+          <span className="tabular-nums">-10s</span>
         </button>
 
         <button
@@ -530,9 +531,10 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
           }}
           disabled={!isPoweredOn}
           aria-label="Previous track"
-          className="hw-key min-h-[48px] min-w-[48px] rounded-xl border flex items-center justify-center disabled:opacity-40 cursor-pointer"
+          className="hw-key min-h-[48px] rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium disabled:opacity-40 cursor-pointer"
         >
-          <SkipBack className="w-5 h-5" />
+          <SkipBack className="w-4 h-4" />
+          <span>Prev</span>
         </button>
 
         <button
@@ -543,15 +545,16 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
           }}
           disabled={!isPoweredOn}
           aria-label={isPlaying ? 'Pause recitation' : 'Play recitation'}
-          className="hw-key-brass min-h-[56px] min-w-[68px] rounded-2xl flex items-center justify-center disabled:opacity-45 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sv-gold)]"
+          className="hw-key-brass min-h-[54px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold disabled:opacity-45 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sv-gold)]"
         >
           {isLoadingAudio ? (
-            <Loader2 className="w-6 h-6 animate-spin" />
+            <Loader2 className="w-5 h-5 animate-spin" />
           ) : isPlaying ? (
-            <Pause className="w-6 h-6 fill-current" />
+            <Pause className="w-5 h-5 fill-current" />
           ) : (
-            <Play className="w-6 h-6 fill-current ml-0.5" />
+            <Play className="w-5 h-5 fill-current ml-0.5" />
           )}
+          <span>{isPlaying ? 'Pause' : 'Play'}</span>
         </button>
 
         <button
@@ -562,9 +565,10 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
           }}
           disabled={!isPoweredOn}
           aria-label="Next track"
-          className="hw-key min-h-[48px] min-w-[48px] rounded-xl border flex items-center justify-center disabled:opacity-40 cursor-pointer"
+          className="hw-key min-h-[48px] rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium disabled:opacity-40 cursor-pointer"
         >
-          <SkipForward className="w-5 h-5" />
+          <SkipForward className="w-4 h-4" />
+          <span>Next</span>
         </button>
 
         <button
@@ -575,9 +579,10 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
           }}
           disabled={!isPoweredOn}
           aria-label="Forward 10 seconds"
-          className="hw-key min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center disabled:opacity-40 cursor-pointer"
+          className="hw-key min-h-[48px] rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium disabled:opacity-40 cursor-pointer"
         >
           <RotateCw className="w-4 h-4" />
+          <span className="tabular-nums">+10s</span>
         </button>
       </div>
 
@@ -684,12 +689,12 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
       </div>
 
       {/* Bhajan Song Mode Bar */}
-      <div className="mt-3.5 rounded-xl px-3 py-2 flex items-center justify-between gap-2 bg-black/18">
+      <div className="mt-3.5 rounded-xl px-3 py-2 flex items-center justify-between gap-2 bg-[var(--sv-surface)]/55 border border-[var(--sv-device-border)]">
         <div className="flex items-center gap-1.5 min-w-0 text-[11px] text-[var(--sv-device-muted)]">
           <Music className="w-3.5 h-3.5 shrink-0 text-[var(--sv-gold)]" />
-          <span className="truncate">{playbackStyle === 'recite' ? 'Mode' : raga.label}</span>
+          <span className="truncate font-medium">{playbackStyle === 'recite' ? 'Style' : raga.label}</span>
         </div>
-        <div className="flex items-center gap-0.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {(
             [
               { id: 'recite', label: 'Recite' },
@@ -705,10 +710,10 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
                 onKeyClickSound();
                 onPlaybackStyleChange(mode.id);
               }}
-              className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-40 ${
+              className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-40 ${
                 playbackStyle === mode.id
                   ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
-                  : 'text-[var(--sv-device-muted)] hover:text-[var(--sv-device-ink)] hover:bg-white/10'
+                  : 'text-[var(--sv-device-muted)] hover:text-[var(--sv-device-ink)] hover:bg-[var(--sv-surface-hover)]/65'
               }`}
             >
               {mode.label}
@@ -777,7 +782,7 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
             onVolumeChange(volume > 0 ? 0 : 0.85);
           }}
           aria-label={volume === 0 ? 'Unmute' : 'Mute'}
-          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[var(--sv-device-muted)] hover:text-[var(--sv-device-ink)] hover:bg-white/10 cursor-pointer"
+          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[var(--sv-device-muted)] hover:text-[var(--sv-device-ink)] hover:bg-[var(--sv-surface-hover)]/65 cursor-pointer"
         >
           {volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
         </button>
@@ -813,10 +818,10 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
             onKeyClickSound();
             onNext();
           }}
-          className="mt-4 w-full rounded-xl bg-black/16 hover:bg-black/26 px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer"
+          className="mt-4 w-full rounded-xl bg-[var(--sv-surface)]/55 hover:bg-[var(--sv-surface)]/85 border border-[var(--sv-device-border)] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer"
         >
           <div className="min-w-0 flex-1">
-            <div className="text-[10px] font-medium text-[var(--sv-device-muted)] opacity-85">
+            <div className="text-[10px] font-medium text-[var(--sv-device-muted)] opacity-90">
               Up next · Track {nextTrack.code}
             </div>
             <div className="font-hindi text-sm text-[var(--sv-device-ink)] truncate leading-snug">
@@ -831,7 +836,7 @@ export const BoltiDevice: React.FC<BoltiDeviceProps> = ({
         className="mt-4 pt-3 border-t text-center text-[11px] text-[var(--sv-device-muted)] opacity-85"
         style={{ borderColor: 'var(--sv-device-trim)' }}
       >
-        Sanatan Vani · <span className="text-[var(--sv-gold)] font-medium">Ricky Khatri</span>
+        Sanatan Katha · <span className="text-[var(--sv-gold)] font-medium">by RK</span>
       </div>
     </div>
   );

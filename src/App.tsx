@@ -6,8 +6,11 @@ import {
   HardDrive,
   ListMusic,
   Loader2,
+  Moon,
   Pause,
   Play,
+  SkipForward,
+  Sun,
   WifiOff,
   X,
   Youtube,
@@ -61,6 +64,7 @@ const STORAGE_KEYS = {
   playbackStyle: 'sanatan_vani_style',
   musicMix: 'sanatan_vani_music_mix',
   theme: 'sanatan_vani_theme',
+  themeUserPicked: 'sanatan_vani_theme_v2_picked',
   youtubeLinks: 'sanatan_vani_youtube_links',
   autoSync: 'sanatan_vani_auto_sync',
 };
@@ -199,21 +203,34 @@ export default function App() {
   });
   const [themeChoice, setThemeChoice] = useState<ThemeChoiceId>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEYS.theme);
-      if (
-        saved === 'auto' ||
-        saved === 'mandir' ||
-        saved === 'dawn' ||
-        saved === 'kailash' ||
-        saved === 'vrindavan'
-      ) {
-        return saved;
+      const userPicked = localStorage.getItem(STORAGE_KEYS.themeUserPicked) === '1';
+      if (userPicked) {
+        const saved = localStorage.getItem(STORAGE_KEYS.theme);
+        if (
+          saved === 'auto' ||
+          saved === 'mandir' ||
+          saved === 'dawn' ||
+          saved === 'kailash' ||
+          saved === 'vrindavan'
+        ) {
+          return saved;
+        }
       }
     } catch {
       // ignore
     }
-    return 'auto';
+    return 'dawn';
   });
+
+  const handleSelectTheme = useCallback((choice: ThemeChoiceId) => {
+    setThemeChoice(choice);
+    try {
+      localStorage.setItem(STORAGE_KEYS.themeUserPicked, '1');
+      localStorage.setItem(STORAGE_KEYS.theme, choice);
+    } catch {
+      // ignore
+    }
+  }, []);
   const [sleepOptionIdx, setSleepOptionIdx] = useState(0);
   const [sleepEndTimestamp, setSleepEndTimestamp] = useState<number | null>(null);
   const [sleepMinutesLeft, setSleepMinutesLeft] = useState<number | null>(null);
@@ -723,6 +740,33 @@ export default function App() {
     }
   }, [resolvedTheme]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
+
+    let canonicalLink = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonicalLink) {
+      canonicalLink = document.createElement('link');
+      canonicalLink.rel = 'canonical';
+      document.head.appendChild(canonicalLink);
+    }
+    canonicalLink.href = canonicalUrl;
+
+    let ogUrlMeta = document.querySelector('meta[property="og:url"]') as HTMLMetaElement | null;
+    if (!ogUrlMeta) {
+      ogUrlMeta = document.createElement('meta');
+      ogUrlMeta.setAttribute('property', 'og:url');
+      document.head.appendChild(ogUrlMeta);
+    }
+    ogUrlMeta.content = canonicalUrl;
+
+    const absImage = `${window.location.origin}/pwa-512x512.png`;
+    const ogImg = document.querySelector('meta[property="og:image"]') as HTMLMetaElement | null;
+    if (ogImg) ogImg.content = absImage;
+    const twImg = document.querySelector('meta[name="twitter:image"]') as HTMLMetaElement | null;
+    if (twImg) twImg.content = absImage;
+  }, []);
+
   const stopSpeech = useCallback(() => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
@@ -1167,7 +1211,7 @@ export default function App() {
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: `${activeTrack.code} · ${activeTrack.titleHindi}`,
-        artist: `${activeTrack.titleEnglish} — Sanatan Vani`,
+        artist: `${activeTrack.titleEnglish} — Sanatan Katha by RK`,
         album: `${kanda.nameEnglish} (${kanda.nameHindi})`,
         artwork: [
           { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
@@ -1440,7 +1484,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Sanatan-Vani-${track.code}-${track.titleEnglish.replace(/\s+/g, '-')}.${ext}`;
+    a.download = `Sanatan-Katha-by-RK-${track.code}-${track.titleEnglish.replace(/\s+/g, '-')}.${ext}`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1831,10 +1875,10 @@ export default function App() {
 
       {/* Top Bar Contract: Single row, 3 balanced zones */}
       <header
-        className="sticky top-0 z-30 h-[58px] backdrop-blur-xl border-b border-[var(--sv-border-subtle)] transition-colors duration-300"
+        className="sticky top-0 z-30 h-[56px] backdrop-blur-xl border-b border-[var(--sv-border-subtle)] transition-colors duration-300"
         style={{ backgroundColor: 'var(--sv-header-bg)' }}
       >
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
           <a
             href="#top"
             onClick={(e) => {
@@ -1844,52 +1888,132 @@ export default function App() {
             }}
             className="font-display text-lg sm:text-xl font-semibold tracking-[0.06em] text-[var(--sv-text-strong)] whitespace-nowrap shrink-0"
           >
-            Sanatan Vani
+            Sanatan Katha by RK
           </a>
 
-          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-[var(--sv-text-muted)]">
+          <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-1.5 text-sm font-medium text-[var(--sv-text-muted)]">
             {(
               [
-                { id: 'lyrics', label: 'Lyrics' },
-                { id: 'index', label: 'Track Index' },
-                { id: 'youtube', label: 'YouTube' },
-                { id: 'offline', label: 'Offline Vault' },
+                { id: 'lyrics', label: 'Lyrics', icon: BookOpen },
+                { id: 'index', label: 'Tracks', icon: ListMusic },
+                { id: 'youtube', label: 'YouTube', icon: Youtube },
+                { id: 'offline', label: 'Offline', icon: HardDrive },
               ] as const
-            ).map((nav) => (
-              <button
-                key={nav.id}
-                type="button"
-                onClick={() => {
-                  setDesktopTab(nav.id);
-                  setMobileTab(nav.id);
-                }}
-                className={`relative whitespace-nowrap shrink-0 h-[58px] inline-flex items-center border-b-2 transition-colors cursor-pointer ${
-                  desktopTab === nav.id
-                    ? 'border-[var(--sv-accent)] text-[var(--sv-text-strong)]'
-                    : 'border-transparent hover:text-[var(--sv-text)]'
-                }`}
-              >
-                {nav.label}
-              </button>
-            ))}
+            ).map((nav) => {
+              const Icon = nav.icon;
+              const active = desktopTab === nav.id;
+              return (
+                <button
+                  key={nav.id}
+                  type="button"
+                  onClick={() => {
+                    setDesktopTab(nav.id);
+                    setMobileTab(nav.id);
+                  }}
+                  className={`relative whitespace-nowrap shrink-0 min-h-[40px] px-3.5 rounded-xl inline-flex items-center gap-2 transition-all cursor-pointer ${
+                    active
+                      ? 'bg-[var(--sv-surface)] text-[var(--sv-accent)] font-semibold shadow-sm border border-[var(--sv-border)]'
+                      : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-alt)]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{nav.label}</span>
+                </button>
+              );
+            })}
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                handleSelectTheme(
+                  RESOLVED_THEME_COLORS[resolvedTheme].isLight ? 'mandir' : 'dawn'
+                )
+              }
+              aria-label={
+                RESOLVED_THEME_COLORS[resolvedTheme].isLight
+                  ? 'Switch to dark Mandir theme'
+                  : 'Switch to Light theme'
+              }
+              title={
+                RESOLVED_THEME_COLORS[resolvedTheme].isLight
+                  ? 'Switch to dark theme'
+                  : 'Switch to light theme'
+              }
+              className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl border border-[var(--sv-border)] bg-[var(--sv-surface)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-alt)] inline-flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer transition-colors"
+            >
+              {RESOLVED_THEME_COLORS[resolvedTheme].isLight ? (
+                <>
+                  <Moon className="w-4 h-4" />
+                  <span className="hidden sm:inline">Dark</span>
+                </>
+              ) : (
+                <>
+                  <Sun className="w-4 h-4" />
+                  <span className="hidden sm:inline">Light</span>
+                </>
+              )}
+            </button>
             <PWAInstallButton compact />
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main id="top" className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-4 pb-24 lg:py-7">
+      <main id="top" className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-3.5 pb-24 lg:py-6">
+        <h1 className="sr-only">
+          Sanatan Katha by RK – Ramayan, Shrimad Bhagwat, Mahabharat, Shiv Mahapuran, Hanuman Chalisa &amp; Bhajan Offline Audio Player
+        </h1>
         {/* Interactive Theme Switcher Bar */}
         <ThemeBar
           themeChoice={themeChoice}
           resolvedTheme={resolvedTheme}
           activeGranthName={activeGranth.shortLabel}
-          onSelectTheme={setThemeChoice}
+          onSelectTheme={handleSelectTheme}
           onOpenShortcuts={() => setShowShortcuts(true)}
         />
+
+        {/* Quick Mobile Now-Playing Bar when browsing Tracks or Offline */}
+        {isPoweredOn && isPlaying && (mobileTab === 'index' || mobileTab === 'offline') && (
+          <div className="lg:hidden mb-4 rounded-2xl border border-[var(--sv-border-strong)] bg-[var(--sv-surface)] px-3.5 py-2.5 shadow-sm flex items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobileTab('device')}
+              className="min-w-0 flex-1 text-left flex items-center gap-2.5 cursor-pointer"
+            >
+              <div className="w-9 h-9 rounded-xl bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] flex items-center justify-center shrink-0">
+                <Disc3 className="w-4 h-4 animate-spin" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="font-hindi text-sm font-semibold text-[var(--sv-text-strong)] truncate">
+                  {activeTrack.titleHindi}
+                </div>
+                <div className="text-[11px] text-[var(--sv-text-muted)] truncate">
+                  Track {activeTrack.code} · Tap to open Player
+                </div>
+              </div>
+            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleTogglePlay}
+                aria-label="Pause playback"
+                className="min-h-[38px] min-w-[38px] rounded-xl bg-[var(--sv-surface-alt)] border border-[var(--sv-border)] text-[var(--sv-text-strong)] flex items-center justify-center cursor-pointer"
+              >
+                <Pause className="w-4 h-4 fill-current" />
+              </button>
+              <button
+                type="button"
+                onClick={() => goToIndex(activeIndex + 1, true)}
+                aria-label="Next track"
+                className="min-h-[38px] min-w-[38px] rounded-xl bg-[var(--sv-surface-alt)] border border-[var(--sv-border)] text-[var(--sv-gold)] flex items-center justify-center cursor-pointer"
+              >
+                <SkipForward className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Offline status notice when connectivity drops */}
         {!isOnline && (
@@ -2115,9 +2239,9 @@ export default function App() {
 
         {/* Clean App & Developer Footer */}
         <footer className="mt-12 pt-6 border-t border-[var(--sv-border-subtle)] text-center text-xs text-[var(--sv-text-subtle)]">
-          <span className="font-display text-[var(--sv-gold)] tracking-[0.08em]">Sanatan Vani</span>
+          <span className="font-display text-[var(--sv-gold)] tracking-[0.08em]">Sanatan Katha by RK</span>
           <span className="mx-2 opacity-50" aria-hidden="true">·</span>
-          <span>Developed by <span className="text-[var(--sv-text)] font-medium">Ricky Khatri</span></span>
+          <span>Curated by <span className="text-[var(--sv-text)] font-medium">Ricky Khatri (RK)</span></span>
         </footer>
       </main>
 
@@ -2129,9 +2253,9 @@ export default function App() {
       >
         {(
           [
-            { id: 'device', label: 'Device', icon: Disc3 },
+            { id: 'device', label: 'Player', icon: Disc3 },
             { id: 'lyrics', label: 'Lyrics', icon: BookOpen },
-            { id: 'index', label: 'Index', icon: ListMusic },
+            { id: 'index', label: 'Tracks', icon: ListMusic },
             { id: 'youtube', label: 'YouTube', icon: Youtube },
             { id: 'offline', label: 'Offline', icon: HardDrive },
           ] as const
@@ -2148,18 +2272,18 @@ export default function App() {
                   setDesktopTab(tab.id);
                 }
               }}
-              className={`relative h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
-                active ? 'text-[var(--sv-accent)]' : 'text-[var(--sv-text-muted)]'
+              className={`relative h-full min-h-[44px] flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
+                active ? 'text-[var(--sv-accent)] font-semibold' : 'text-[var(--sv-text-muted)]'
               }`}
             >
               {active && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 inset-x-4 h-[2px] rounded-full bg-[var(--sv-accent)]"
+                  className="absolute top-0 inset-x-3 h-[2.5px] rounded-full bg-[var(--sv-accent)]"
                 />
               )}
-              <Icon className="w-[19px] h-[19px]" />
-              <span className="text-[11px] font-medium leading-none">{tab.label}</span>
+              <Icon className={`w-[19px] h-[19px] ${active ? 'scale-105' : ''} transition-transform`} />
+              <span className="text-[11px] leading-none">{tab.label}</span>
             </button>
           );
         })}

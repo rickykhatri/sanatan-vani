@@ -90,6 +90,7 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
   onPauseAutoSync,
 }) => {
   const [confirmClear, setConfirmClear] = useState(false);
+  const [groupView, setGroupView] = useState<'granth' | 'kanda'>('granth');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const voiceSaved = offlineMetaList.filter((m) => m.voice === selectedVoice);
@@ -499,134 +500,165 @@ export const OfflineVaultPanel: React.FC<OfflineVaultPanelProps> = ({
         </div>
       </div>
 
-      {/* Download by Granth / Puran */}
+      {/* Unified Download by Scripture or Kanda / Chapter */}
       <div className="sv-panel rounded-[22px] overflow-hidden">
-        <div className="px-5 py-4 border-b border-[var(--sv-border-subtle)] flex items-center gap-2 font-display text-sm tracking-wide font-semibold text-[var(--sv-gold)]">
-          <HardDrive className="w-4 h-4" />
-          <span>Save by Scripture / Puran</span>
+        <div className="px-5 py-3.5 border-b border-[var(--sv-border-subtle)] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-display text-sm tracking-wide font-semibold text-[var(--sv-gold)]">
+            <HardDrive className="w-4 h-4" />
+            <span>Download Collections</span>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Download collection grouping"
+            className="inline-flex items-center p-1 rounded-xl bg-[var(--sv-surface-inset)] border border-[var(--sv-border-subtle)]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={groupView === 'granth'}
+              onClick={() => setGroupView('granth')}
+              className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                groupView === 'granth'
+                  ? 'bg-[var(--sv-surface)] text-[var(--sv-accent)] shadow-sm'
+                  : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)]'
+              }`}
+            >
+              By Scripture ({GRANTHS.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={groupView === 'kanda'}
+              onClick={() => setGroupView('kanda')}
+              className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                groupView === 'kanda'
+                  ? 'bg-[var(--sv-surface)] text-[var(--sv-accent)] shadow-sm'
+                  : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)]'
+              }`}
+            >
+              By Chapter ({KANDAS.length})
+            </button>
+          </div>
         </div>
-        <div className="divide-y divide-[var(--sv-border-subtle)]">
-          {GRANTHS.map((granth) => {
-            const granthKandaIds = new Set(
-              KANDAS.filter((k) => k.granth === granth.id).map((k) => k.id)
-            );
-            const subset = tracks.filter((t) => granthKandaIds.has(t.kanda));
-            const savedCount = subset.filter((t) => voiceSavedIds.has(t.id)).length;
-            const complete = subset.length > 0 && savedCount === subset.length;
-            const granthPct = subset.length > 0 ? Math.round((savedCount / subset.length) * 100) : 0;
-            return (
-              <div key={granth.id} className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[var(--sv-surface-hover)]/40 transition-colors">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-hindi text-base text-[var(--sv-text-strong)] truncate">
-                      {granth.nameHindi}
-                    </span>
-                    <span className="text-xs text-[var(--sv-gold)] shrink-0">{granth.nameEnglish}</span>
+
+        {groupView === 'granth' ? (
+          <div className="divide-y divide-[var(--sv-border-subtle)]">
+            {GRANTHS.map((granth) => {
+              const granthKandaIds = new Set(
+                KANDAS.filter((k) => k.granth === granth.id).map((k) => k.id)
+              );
+              const subset = tracks.filter((t) => granthKandaIds.has(t.kanda));
+              const savedCount = subset.filter((t) => voiceSavedIds.has(t.id)).length;
+              const complete = subset.length > 0 && savedCount === subset.length;
+              const granthPct = subset.length > 0 ? Math.round((savedCount / subset.length) * 100) : 0;
+              return (
+                <div key={granth.id} className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[var(--sv-surface-hover)]/40 transition-colors">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-hindi text-base text-[var(--sv-text-strong)] truncate">
+                        {granth.nameHindi}
+                      </span>
+                      <span className="text-xs text-[var(--sv-gold)] shrink-0">{granth.nameEnglish}</span>
+                    </div>
+                    <div className="text-xs font-mono text-[var(--sv-text-subtle)] tabular-nums">
+                      {granth.categoryLabel} · {savedCount}/{subset.length} saved offline
+                    </div>
+                    <div className="mt-2 h-1.5 w-full max-w-[260px] rounded-full bg-[var(--sv-surface-inset)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${granthPct}%`,
+                          background: complete ? 'var(--sv-success)' : 'var(--sv-accent)',
+                        }}
+                      />
+                    </div>
                   </div>
-                  <div className="text-xs font-mono text-[var(--sv-text-subtle)] tabular-nums">
-                    {granth.categoryLabel} · {savedCount}/{subset.length} saved offline
-                  </div>
-                  <div className="mt-2 h-1 w-full max-w-[260px] rounded-full bg-[var(--sv-surface-inset)] overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{
-                        width: `${granthPct}%`,
-                        background: complete ? 'var(--sv-success)' : 'var(--sv-accent)',
-                      }}
-                    />
-                  </div>
+
+                  <button
+                    type="button"
+                    disabled={complete || !isOnline || Boolean(batchState?.active)}
+                    onClick={() =>
+                      onDownloadFreeTracks
+                        ? onDownloadFreeTracks(subset, `${granth.nameEnglish} (Free MP3)`)
+                        : onDownloadTracks(subset, granth.nameEnglish)
+                    }
+                    className={`min-h-[42px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                      complete
+                        ? 'border border-[var(--sv-success-border)] bg-[var(--sv-success-bg)] text-[var(--sv-success)]'
+                        : 'border border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)]'
+                    }`}
+                  >
+                    {complete ? <Check className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
+                    <span>{complete ? 'Saved' : 'Save'}</span>
+                  </button>
                 </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="divide-y divide-[var(--sv-border-subtle)]">
+            {KANDAS.map((kanda) => {
+              const granth = getGranthById(kanda.granth);
+              const subset = tracks.filter((t) => t.kanda === kanda.id);
+              const savedInKanda = subset.filter((t) => voiceSavedIds.has(t.id)).length;
+              const cachedInKanda = subset.filter(
+                (t) => serverCachedIds?.has(t.id) && !voiceSavedIds.has(t.id)
+              ).length;
+              const complete = subset.length > 0 && savedInKanda === subset.length;
+              const blockedByQuota = serverCooldownSec > 0 && cachedInKanda === 0;
 
-                <button
-                  type="button"
-                  disabled={complete || !isOnline || Boolean(batchState?.active)}
-                  onClick={() =>
-                    onDownloadFreeTracks
-                      ? onDownloadFreeTracks(subset, `${granth.nameEnglish} (Free MP3)`)
-                      : onDownloadTracks(subset, granth.nameEnglish)
-                  }
-                  className={`min-h-[40px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
-                    complete
-                      ? 'border border-[var(--sv-success-border)] bg-[var(--sv-success-bg)] text-[var(--sv-success)]'
-                      : 'border border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)]'
-                  }`}
-                >
-                  {complete ? <Check className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
-                  <span>{complete ? 'Saved' : 'Save'}</span>
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+              const kandaPct = subset.length > 0 ? Math.round((savedInKanda / subset.length) * 100) : 0;
+              return (
+                <div key={kanda.id} className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[var(--sv-surface-hover)]/40 transition-colors">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-hindi text-base text-[var(--sv-text-strong)] truncate">
+                        {kanda.nameHindi}
+                      </span>
+                      <span className="text-xs text-[var(--sv-text-muted)] truncate">{kanda.nameEnglish}</span>
+                    </div>
+                    <div className="text-xs font-mono text-[var(--sv-text-subtle)] tabular-nums">
+                      {granth.shortLabel} · {savedInKanda}/{subset.length} saved offline
+                      {cachedInKanda > 0 ? ` · ${cachedInKanda} cached ready` : ''}
+                    </div>
+                    <div className="mt-2 h-1.5 w-full max-w-[220px] rounded-full bg-[var(--sv-surface-inset)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${kandaPct}%`,
+                          background: complete ? 'var(--sv-success)' : 'var(--sv-accent)',
+                        }}
+                      />
+                    </div>
+                  </div>
 
-      {/* Download by Kanda / Section */}
-      <div className="sv-panel rounded-[22px] overflow-hidden">
-        <div className="px-5 py-4 border-b border-[var(--sv-border-subtle)] flex items-center gap-2 font-display text-sm tracking-wide font-semibold text-[var(--sv-gold)]">
-          <HardDrive className="w-4 h-4" />
-          <span>Save by Kanda / Section</span>
-        </div>
-        <div className="divide-y divide-[var(--sv-border-subtle)]">
-          {KANDAS.map((kanda) => {
-            const granth = getGranthById(kanda.granth);
-            const subset = tracks.filter((t) => t.kanda === kanda.id);
-            const savedInKanda = subset.filter((t) => voiceSavedIds.has(t.id)).length;
-            const cachedInKanda = subset.filter(
-              (t) => serverCachedIds?.has(t.id) && !voiceSavedIds.has(t.id)
-            ).length;
-            const complete = subset.length > 0 && savedInKanda === subset.length;
-            const blockedByQuota = serverCooldownSec > 0 && cachedInKanda === 0;
-
-            const kandaPct = subset.length > 0 ? Math.round((savedInKanda / subset.length) * 100) : 0;
-            return (
-              <div key={kanda.id} className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[var(--sv-surface-hover)]/40 transition-colors">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-hindi text-base text-[var(--sv-text-strong)] truncate">
-                      {kanda.nameHindi}
+                  <button
+                    type="button"
+                    disabled={complete || !isOnline || Boolean(batchState?.active) || blockedByQuota}
+                    onClick={() => onDownloadTracks(subset, kanda.nameEnglish)}
+                    className={`min-h-[42px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                      complete
+                        ? 'border border-[var(--sv-success-border)] bg-[var(--sv-success-bg)] text-[var(--sv-success)]'
+                        : 'border border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)]'
+                    }`}
+                  >
+                    {complete ? <Check className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
+                    <span>
+                      {complete
+                        ? 'Saved'
+                        : cachedInKanda > 0 && serverCooldownSec > 0
+                          ? `Save ${cachedInKanda}`
+                          : blockedByQuota
+                            ? 'Waiting'
+                            : 'Save'}
                     </span>
-                    <span className="text-xs text-[var(--sv-text-muted)] truncate">{kanda.nameEnglish}</span>
-                  </div>
-                  <div className="text-xs font-mono text-[var(--sv-text-subtle)] tabular-nums">
-                    {granth.shortLabel} · {savedInKanda}/{subset.length} saved offline
-                    {cachedInKanda > 0 ? ` · ${cachedInKanda} cached ready` : ''}
-                  </div>
-                  <div className="mt-2 h-1 w-full max-w-[220px] rounded-full bg-[var(--sv-surface-inset)] overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{
-                        width: `${kandaPct}%`,
-                        background: complete ? 'var(--sv-success)' : 'var(--sv-accent)',
-                      }}
-                    />
-                  </div>
+                  </button>
                 </div>
-
-                <button
-                  type="button"
-                  disabled={complete || !isOnline || Boolean(batchState?.active) || blockedByQuota}
-                  onClick={() => onDownloadTracks(subset, kanda.nameEnglish)}
-                  className={`min-h-[40px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
-                    complete
-                      ? 'border border-[var(--sv-success-border)] bg-[var(--sv-success-bg)] text-[var(--sv-success)]'
-                      : 'border border-[var(--sv-border-strong)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)]'
-                  }`}
-                >
-                  {complete ? <Check className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
-                  <span>
-                    {complete
-                      ? 'Saved'
-                      : cachedInKanda > 0 && serverCooldownSec > 0
-                        ? `Save ${cachedInKanda}`
-                        : blockedByQuota
-                          ? 'Waiting'
-                          : 'Save'}
-                  </span>
-                </button>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

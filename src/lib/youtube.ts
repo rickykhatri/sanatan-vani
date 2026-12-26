@@ -101,7 +101,7 @@ export function parseYouTubeInput(
 }
 
 /**
- * Builds a strict YouTube embed URL with IFrame JS API enabled so Sanatan Vani
+ * Builds a strict YouTube embed URL with IFrame JS API enabled so Sanatan Katha by RK
  * can control play/pause, MediaSession, and background playback recovery.
  */
 export function buildYouTubeEmbedUrl(

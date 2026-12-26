@@ -127,24 +127,47 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
 
   return (
     <div className="sv-fade-up space-y-4">
+      {/* Search bar right at the top for instant track lookup */}
+      <div className="relative">
+        <Search className="w-4 h-4 text-[var(--sv-text-subtle)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          ref={searchInputRef}
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search track (01–69), Ramayan, Bhagwat, Shiv Puran, or Bhajan..."
+          className="sv-panel w-full min-h-[48px] pl-11 pr-11 rounded-2xl text-sm text-[var(--sv-text)] placeholder:text-[var(--sv-text-subtle)] focus:outline-none focus:border-[var(--sv-border-strong)] transition-colors"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery('')}
+            aria-label="Clear search"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
       {/* Illustrated Scripture & Puran Selector Cards */}
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 px-0.5">
           <span className="font-display text-xs tracking-wider font-semibold text-[var(--sv-gold)]">
-            Scripture &amp; Puran Library
+            Browse by Scripture
           </span>
           {selectedGranth !== 'all' && (
             <button
               type="button"
               onClick={() => handleSelectGranth('all')}
-              className="text-xs font-medium text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] cursor-pointer transition-colors"
+              className="text-xs font-medium text-[var(--sv-accent)] hover:underline cursor-pointer transition-colors"
             >
               Show All ({tracks.length})
             </button>
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
           {GRANTHS.map((granth) => {
             const active = selectedGranth === granth.id;
             const count = granthCounts[granth.id];
@@ -153,9 +176,9 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                 key={granth.id}
                 type="button"
                 onClick={() => handleSelectGranth(active ? 'all' : granth.id)}
-                className={`sv-interactive-card group relative overflow-hidden text-left rounded-2xl h-[96px] sm:h-[108px] cursor-pointer flex flex-col justify-end p-3.5 transition-all ${
+                className={`sv-interactive-card group relative overflow-hidden text-left rounded-2xl h-[78px] sm:h-[88px] cursor-pointer flex flex-col justify-end p-3 transition-all ${
                   active
-                    ? 'ring-2 ring-[var(--sv-accent)] shadow-lg'
+                    ? 'ring-2 ring-[var(--sv-accent)] shadow-md'
                     : 'ring-1 ring-[var(--sv-border)] hover:ring-[var(--sv-border-strong)]'
                 }`}
               >
@@ -170,11 +193,11 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                   style={{
                     background: active
                       ? 'linear-gradient(to top, rgba(12, 7, 4, 0.94) 15%, rgba(12, 7, 4, 0.36) 100%)'
-                      : 'linear-gradient(to top, rgba(12, 7, 4, 0.92) 10%, rgba(12, 7, 4, 0.42) 100%)',
+                      : 'linear-gradient(to top, rgba(12, 7, 4, 0.9) 10%, rgba(12, 7, 4, 0.4) 100%)',
                   }}
                 />
                 <div className="relative z-10 min-w-0">
-                  <div className="font-hindi text-[15px] leading-snug text-[#FFF8EC] truncate">
+                  <div className="font-hindi text-[14px] sm:text-[15px] leading-snug text-[#FFF8EC] truncate">
                     {granth.nameHindi}
                   </div>
                   <div className="mt-0.5 flex items-center justify-between gap-1 text-[11px]">
@@ -196,41 +219,18 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
         </div>
       </div>
 
-      {/* Search bar */}
-      <div className="relative">
-        <Search className="w-4 h-4 text-[var(--sv-text-subtle)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          ref={searchInputRef}
-          type="text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search track (01–69), Ramayan, Bhagwat, Shiv Puran, or Bhajan..."
-          className="sv-panel w-full min-h-[48px] pl-11 pr-10 rounded-2xl text-sm text-[var(--sv-text)] placeholder:text-[var(--sv-text-subtle)] focus:outline-none focus:border-[var(--sv-border-strong)] transition-colors"
-        />
-        {query && (
-          <button
-            type="button"
-            onClick={() => setQuery('')}
-            aria-label="Clear search"
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
-      </div>
-
       {/* Calm tonal quick filters */}
-      <div className="flex items-center gap-1 overflow-x-auto pb-1">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
         <button
           type="button"
           onClick={() => {
             setSelectedGranth('all');
             setFilter('all');
           }}
-          className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+          className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
             selectedGranth === 'all' && filter === 'all'
-              ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
-              : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
+              ? 'bg-[var(--sv-accent)] border-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
+              : 'bg-[var(--sv-surface)] border-[var(--sv-border-subtle)] text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
           }`}
         >
           All ({tracks.length})
@@ -241,10 +241,10 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
             setSelectedGranth('all');
             setFilter('songs');
           }}
-          className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+          className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 border ${
             filter === 'songs'
-              ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
-              : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
+              ? 'bg-[var(--sv-accent)] border-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
+              : 'bg-[var(--sv-surface)] border-[var(--sv-border-subtle)] text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
           }`}
         >
           <Music className="w-3.5 h-3.5" />
@@ -256,10 +256,10 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
             setSelectedGranth('all');
             setFilter('offline');
           }}
-          className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+          className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 border ${
             filter === 'offline'
-              ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
-              : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
+              ? 'bg-[var(--sv-accent)] border-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
+              : 'bg-[var(--sv-surface)] border-[var(--sv-border-subtle)] text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
           }`}
         >
           <HardDrive className="w-3.5 h-3.5" />
@@ -271,10 +271,10 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
             setSelectedGranth('all');
             setFilter('bookmarks');
           }}
-          className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+          className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 border ${
             filter === 'bookmarks'
-              ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
-              : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
+              ? 'bg-[var(--sv-accent)] border-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
+              : 'bg-[var(--sv-surface)] border-[var(--sv-border-subtle)] text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
           }`}
         >
           <Bookmark className="w-3.5 h-3.5" />
@@ -286,7 +286,7 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
             const chalisa = tracks.find((t) => t.id === 'stuti-23-full' || t.code === '23');
             if (chalisa) onSelectTrack(chalisa);
           }}
-          className="min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)]"
+          className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors border border-[var(--sv-border)] bg-[var(--sv-surface-alt)] text-[var(--sv-gold)] hover:bg-[var(--sv-surface-hover)]"
         >
           Hanuman Chalisa
         </button>
@@ -298,10 +298,10 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
               setSelectedGranth('ramayan');
               setFilter(kanda.id);
             }}
-            className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
               filter === kanda.id
-                ? 'bg-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
-                : 'text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
+                ? 'bg-[var(--sv-accent)] border-[var(--sv-accent)] text-[var(--sv-accent-ink)] font-semibold'
+                : 'bg-[var(--sv-surface)] border-[var(--sv-border-subtle)] text-[var(--sv-text-muted)] hover:text-[var(--sv-text-strong)] hover:bg-[var(--sv-surface-hover)]/60 font-medium'
             }`}
           >
             {kanda.nameEnglish}
