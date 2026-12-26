@@ -26,6 +26,7 @@ import {
   Youtube,
 } from 'lucide-react';
 import { RAMAYAN_TRACKS } from '../data/ramayanCatalog';
+import { autoCorrectSpeechTranscript } from '../lib/speechAutoCorrect';
 import {
   buildYouTubeEmbedUrl,
   ensureYouTubeIframeApi,
@@ -242,6 +243,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
 
   // Search, voice mic & live autocomplete state
   const [searchQuery, setSearchQuery] = useState('');
+  const [voiceCorrectedNotice, setVoiceCorrectedNotice] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [activeSuggestIdx, setActiveSuggestIdx] = useState(-1);
@@ -1650,9 +1652,14 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
         }
         const trimmed = combined.trim();
         if (trimmed) {
-          latestTranscript = trimmed;
+          const corrected = autoCorrectSpeechTranscript(trimmed);
+          latestTranscript = corrected;
           skipNextSuggestRef.current = true;
-          setSearchQuery(trimmed);
+          setSearchQuery(corrected);
+          if (corrected.toLowerCase() !== trimmed.toLowerCase()) {
+            setVoiceCorrectedNotice(`Auto-corrected "${trimmed}" → "${corrected}"`);
+            window.setTimeout(() => setVoiceCorrectedNotice(null), 4000);
+          }
         }
         if (hasFinal && trimmed && !submittedFinal) {
           submittedFinal = true;
@@ -1662,7 +1669,7 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
           } catch {
             // ignore
           }
-          void runSearchRef.current(trimmed);
+          void runSearchRef.current(latestTranscript);
         }
       };
 
@@ -2841,7 +2848,20 @@ export const YouTubePanel: React.FC<YouTubePanelProps> = ({
 
           {inputMode !== 'url' ? (
             <div className="space-y-3.5">
-              {/* Search Box + Voice Mic Button */}
+              {voiceCorrectedNotice && (
+              <div className="mb-3 rounded-xl border border-[var(--sv-gold)]/40 bg-[var(--sv-gold)]/15 px-4 py-2 text-xs font-medium text-[var(--sv-text-strong)] flex items-center justify-between gap-2">
+                <span>✨ {voiceCorrectedNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setVoiceCorrectedNotice(null)}
+                  className="text-xs opacity-75 hover:opacity-100 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+
+            {/* Search Box + Voice Mic Button */}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
