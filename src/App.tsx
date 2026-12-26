@@ -15,6 +15,7 @@ import {
   X,
   Youtube,
 } from 'lucide-react';
+import { AdsPanel } from './components/AdsPanel';
 import { BoltiDevice } from './components/BoltiDevice';
 import { LibraryPanel } from './components/LibraryPanel';
 import { LyricsPanel } from './components/LyricsPanel';
@@ -2237,8 +2238,11 @@ export default function App() {
           </div>
         </div>
 
+        {/* Non-intrusive Sponsored Ads Panel */}
+        <AdsPanel />
+
         {/* Clean App & Developer Footer */}
-        <footer className="mt-12 pt-6 border-t border-[var(--sv-border-subtle)] text-center text-xs text-[var(--sv-text-subtle)]">
+        <footer className="mt-8 pt-6 border-t border-[var(--sv-border-subtle)] text-center text-xs text-[var(--sv-text-subtle)]">
           <span className="font-display text-[var(--sv-gold)] tracking-[0.08em]">Sanatan Katha by RK</span>
           <span className="mx-2 opacity-50" aria-hidden="true">·</span>
           <span>Curated by <span className="text-[var(--sv-text)] font-medium">Ricky Khatri (RK)</span></span>

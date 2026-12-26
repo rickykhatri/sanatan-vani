@@ -236,6 +236,11 @@ async function startServer() {
     res.send(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${baseUrl}/sitemap.xml\n`);
   });
 
+  app.get(['/ads.txt', '/Ads.txt'], (_req, res) => {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.send('google.com, pub-8095019692187403, DIRECT, f08c47fec0942fa0\n');
+  });
+
   app.get('/sitemap.xml', (req, res) => {
     const baseUrl = resolvePublicBaseUrl(req);
     const lastMod = new Date().toISOString().split('T')[0];
