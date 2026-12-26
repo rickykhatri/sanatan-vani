@@ -214,11 +214,20 @@ async function startServer() {
   app.use(express.json({ limit: '1mb' }));
 
   const resolvePublicBaseUrl = (req: express.Request): string => {
+    const rawHost = (req.get('x-forwarded-host') || req.get('host') || '')
+      .split(',')[0]
+      .trim();
+    const isLocalHost =
+      !rawHost || rawHost.startsWith('localhost') || rawHost.startsWith('127.0.0.1');
+    if (!isLocalHost) {
+      const rawProto = (req.get('x-forwarded-proto') || req.protocol || 'https')
+        .split(',')[0]
+        .trim();
+      return `${rawProto}://${rawHost}`;
+    }
     const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
     if (envUrl) return envUrl;
-    const proto = req.protocol || 'https';
-    const host = req.get('host') || `localhost:${PORT}`;
-    return `${proto}://${host}`;
+    return `http://${rawHost || `localhost:${PORT}`}`;
   };
 
   app.get('/robots.txt', (req, res) => {
